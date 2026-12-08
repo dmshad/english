@@ -8,7 +8,7 @@ function setup(initial,blocked=false){
   const window={innerHeight:844,scrollTo(){},addEventListener(){},speechSynthesis:synth,SpeechSynthesisUtterance:class{constructor(text){this.text=text;}}};
   const document={getElementById:el,querySelector:()=>el('meta'),activeElement:null,documentElement:{dataset:{},style:{setProperty(k,v){vars[k]=v;}}},body:{classList:{toggle(){}}}};
   const context=vm.createContext({window,document,localStorage:{getItem(k){if(blocked)throw Error();return store.get(k)||null;},setItem(k,v){if(blocked)throw Error();store.set(k,v);}},navigator:{},console,setTimeout:()=>1,clearTimeout(){}});
-  for(const f of ['engine.js','content.js','content-stage1.js','content-ten.js','content-answers.js','structured.js','content-pilot.js','content-friend.js','content-library.js','content-intros.js','content-batch-a.js','content-batch-b.js','content-a1-batch.js','content-a1-block1-a.js','content-a1-block1-b.js','content-a1-block1-c.js', 'content-a1-block1-expansion.js', 'content-a1-block1-refinement.js','content-a1-block2-a.js','content-a1-block2-b.js','content-a1-block2-c.js','progress.js','speech.js','update.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',f),'utf8'),context);
+  for(const f of ['engine.js','content.js','content-stage1.js','content-ten.js','content-answers.js','structured.js','content-pilot.js','content-friend.js','content-library.js','content-intros.js','content-batch-a.js','content-batch-b.js','content-a1-batch.js','content-a1-block1-a.js','content-a1-block1-b.js','content-a1-block1-c.js', 'content-a1-block1-expansion.js', 'content-a1-block1-refinement.js','content-a1-block2-a.js','content-a1-block2-b.js','content-a1-block2-c.js','content-a1-block3-a.js','content-a1-block3-b.js','content-a1-block3-c.js','progress.js','speech.js','update.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',f),'utf8'),context);
   const click=data=>el('app').handlers.click({target:{closest:()=>({dataset:data,disabled:false})}});
   const change=(id,value)=>el('app').handlers.change({target:{id,value}});
   const type=text=>{el('answer').value=text;el('app').handlers.input({target:{id:'answer',value:text}});};
@@ -19,7 +19,7 @@ function setup(initial,blocked=false){
   const state=()=>JSON.parse(store.get(KEY));
   return {el,store,state,click,change,type,answer,all,start,finish,plays,window,document,html:()=>el('app').innerHTML};
 }
-const ui=setup();eq(ui.all.length,20);ok(!ui.html().includes('Больше уверенности'));ok(!ui.html().includes('Что распознано'));ok(ui.html().includes('data-level="B2" aria-pressed="false" disabled'));ui.click({level:'B2'});eq(ui.state().settings.level,'A1');
+const ui=setup();eq(ui.all.length,25);ok(!ui.html().includes('Больше уверенности'));ok(!ui.html().includes('Что распознано'));ok(ui.html().includes('data-level="B2" aria-pressed="false" disabled'));ui.click({level:'B2'});eq(ui.state().settings.level,'A1');
 ui.click({theme:'dark'});eq(ui.document.documentElement.dataset.theme,'dark');eq(setup(ui.store.get(KEY)).state().settings.theme,'dark');
 const d=ui.all.find(d=>d.id==='batch-shoes');ui.start(d);ok(ui.html().includes(d.context));ok(!ui.html().includes(d.turns[0].en));eq(ui.state().session.phase,'intro');eq(ui.state().completionCounts[d.id]||0,0);
 ui.click({action:'intro-next'});ok(ui.html().includes(d.turns[0].en));ok(ui.html().includes(d.turns[0].task));ok(!ui.html().includes(d.turns[0].ru));ui.click({action:'translation'});ok(ui.html().includes(d.turns[0].ru));
@@ -49,20 +49,20 @@ const P=audio.window.OfflineProgress,counts={a:2,b:1,c:1};
 eq(P.eligible([{id:'a'},{id:'b'},{id:'c'}],counts,'text').map(d=>d.id).join(','),'b,c');eq(P.eligible([{id:'a'},{id:'b'}],{}).length,2);
 const candidate=ui.all[2],seed={version:4,progressRevision:6,completionCounts:{text:Object.fromEntries(ui.all.map(x=>[x.id,x.id===candidate.id?1:2])),speech:{}},settings:{mode:'text'}};
 const round=setup(JSON.stringify(seed));round.click({action:'start'});eq(round.state().session.id,candidate.id);
-// Adding the second A1 batch keeps a v0.15.2 session and prioritizes new material.
+// Adding the third A1 batch keeps a v0.16 session and prioritizes new material.
 const oldProgress=setup();
-const previousDialogue=oldProgress.all.find(item=>item.id==='a1-laundry');
+const previousDialogue=oldProgress.all.find(item=>item.id==='a1-market');
 oldProgress.start(previousDialogue);
 oldProgress.click({action:'intro-next'});
 oldProgress.answer(previousDialogue.turns[0].best+' Blorven.');
 oldProgress.click({action:'next'});
-oldProgress.type('Saved before v0.16');
+oldProgress.type('Saved before v0.17');
 const oldState=oldProgress.state();
-const nextIds=new Set(['a1-market','a1-train','a1-neighbor','a1-office','a1-weather','a1-gym']);
+const nextIds=new Set(['a1-haircut','a1-museum','a1-donation','a1-school-pickup','a1-garden']);
 for(const x of oldProgress.all.filter(item=>!nextIds.has(item.id)))oldState.completionCounts[x.id]=1;
 const afterBatch=setup(JSON.stringify(oldState));
 eq(afterBatch.state().session.runId,oldState.session.runId);
-eq(afterBatch.state().session.draft,'Saved before v0.16');
+eq(afterBatch.state().session.draft,'Saved before v0.17');
 eq(afterBatch.state().session.answers[0].status,'unknown');
 eq(afterBatch.state().completionCounts[previousDialogue.id],1);
 eq(afterBatch.state().history[0].runId,oldState.history[0].runId);

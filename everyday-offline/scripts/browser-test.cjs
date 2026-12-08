@@ -24,7 +24,7 @@ await send('Page.navigate',{url:'file://'+path.resolve(__dirname,'../../index.ht
 for(let i=0;i<50;i++){if(await run('document.readyState==="complete"&&Boolean(document.querySelector("[data-action=start]"))'))break;await wait(100);}
 await run('localStorage.clear();location.reload()');await wait(300);
 assert.equal(await run('document.querySelector("[data-level=B2]").disabled'),true);await fits('home390');await shot('home-light');
-const all=await run('DIALOGUES.filter(d=>d.checking==="construction").map(d=>({id:d.id,topic:d.topic,title:d.title,context:d.context,turns:d.turns,ending:d.ending}))');assert.equal(all.length,20);
+const all=await run('DIALOGUES.filter(d=>d.checking==="construction").map(d=>({id:d.id,topic:d.topic,title:d.title,context:d.context,turns:d.turns,ending:d.ending}))');assert.equal(all.length,25);
 const bus=all.find(d=>d.id==='batch-bus');
 await choose(bus);await click('[data-action=intro-next]');
 await answer(bus.turns[0].best);await click('[data-action=next]');
@@ -150,6 +150,19 @@ assert.equal(await run('document.querySelector(".annotated-answer .word-neutral"
 assert.equal((await state()).session.answers[marketTurn].insertions[0].label,'a');
 await fits('market mixed feedback375');
 
+const garden=all.find(item=>item.id==='a1-garden');
+await choose(garden);await click('[data-action=intro-next]');
+const gardenChoice=garden.turns.findIndex(turn=>turn.task==='Давай оставим его для Розы.');
+assert.ok(gardenChoice>=0);
+for(let i=0;i<gardenChoice;i++){
+  if((await state()).session.phase==='stage')await click('[data-action=stage-next]');
+  await answer(garden.turns[i].best);await click('[data-action=next]');
+}
+await answer('Lets keep this one for Rosa.');
+assert.equal(await run('document.querySelector(".status.correct").textContent'),'Верно');
+assert.equal((await state()).session.answers[gardenChoice].answer,'Lets keep this one for Rosa.');
+await fits('garden short choice375');
+
 await run(`(() => {
   const key='everyday-offline-v1';
   const saved=JSON.parse(localStorage.getItem(key));
@@ -169,6 +182,6 @@ assert.equal(await run('[...document.querySelectorAll(".activity-weeks strong")]
 await fits('statistics archive375');await shot('statistics-archive');
 await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});await wait(100);await fits('desktop');
 assert.deepEqual(errors,[],'JS exceptions');assert.deepEqual(requests,[],'Unexpected network requests');
-console.log('Chrome file:// OFFLINE passed: twenty full text runs, one speech run with stubbed audio, unified counters, completion statistics, catalogue and confirmation, intro/scenes/review/ending/result, mixed feedback, Ava Premium selection, fixed panels, 390×844/375×667/desktop, keyboard viewport, themes, history/copy/journal, no JS exceptions or network requests.');
+console.log('Chrome file:// OFFLINE passed: twenty-five full text runs, one speech run with stubbed audio, unified counters, completion statistics, catalogue and confirmation, intro/scenes/review/ending/result, mixed feedback, Ava Premium selection, fixed panels, 390×844/375×667/desktop, keyboard viewport, themes, history/copy/journal, no JS exceptions or network requests.');
 }finally{ws.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

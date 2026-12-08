@@ -7,17 +7,17 @@ const context = {globalThis: {}};
 for (const file of ['engine.js','content.js','content-stage1.js','content-ten.js','content-answers.js','structured.js','content-pilot.js','content-friend.js','content-library.js','content-intros.js','content-batch-a.js','content-batch-b.js','content-a1-batch.js','content-a1-block1-a.js','content-a1-block1-b.js','content-a1-block1-c.js', 'content-a1-block1-expansion.js']) vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'), context);
 const beforeRefinement = structuredClone(context.globalThis.DIALOGUES.filter(d => d.id.startsWith('a1-')));
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','content-a1-block1-refinement.js'),'utf8'), context);
-for (const file of ['content-a1-block2-a.js', 'content-a1-block2-b.js', 'content-a1-block2-c.js']) {
+for (const file of ['content-a1-block2-a.js', 'content-a1-block2-b.js', 'content-a1-block2-c.js', 'content-a1-block3-a.js', 'content-a1-block3-b.js', 'content-a1-block3-c.js']) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'), context);
 }
 const all = context.globalThis.DIALOGUES;
 const E = context.globalThis.OfflineEngine;
 let checks = 0;
 const verify = (value, expected) => { assert.equal(value, expected); checks++; };
-verify(all.length, 40);
+verify(all.length, 45);
 const current = all.filter(dialogue => dialogue.checking === 'construction');
-verify(current.length, 20);
-verify(new Set(current.map(dialogue => dialogue.topic)).size, 20);
+verify(current.length, 25);
+verify(new Set(current.map(dialogue => dialogue.topic)).size, 25);
 verify(new Set(all.map(d => d.id)).size, all.length);
 for (const d of all) {
   verify(d.turns.length, 10);
@@ -44,9 +44,16 @@ const secondBatchCases = {
 };
 const secondBatch = current.filter(dialogue => Object.hasOwn(secondBatchCases, dialogue.id));
 verify(secondBatch.length, 6);
-const crossCases = {...require('./a1-block1-cross-cases.cjs'), ...secondBatchCases};
+const thirdBatchCases = {
+  ...require('./a1-block3-cross-a.cjs'),
+  ...require('./a1-block3-cross-b.cjs'),
+  ...require('./a1-block3-cross-c.cjs')
+};
+const thirdBatch = current.filter(dialogue => Object.hasOwn(thirdBatchCases, dialogue.id));
+verify(thirdBatch.length, 5);
+const crossCases = {...require('./a1-block1-cross-cases.cjs'), ...secondBatchCases, ...thirdBatchCases};
 let crossChecks = 0;
-for (const d of [...newDialogues, ...secondBatch]) {
+for (const d of [...newDialogues, ...secondBatch, ...thirdBatch]) {
   assert.ok(d.context && d.authorSynopsis && d.tone);
   verify(d.reviewFunctions.length, 10);
   assert.equal(crossCases[d.id].length, d.turns.length);
@@ -83,7 +90,7 @@ for (const d of [...newDialogues, ...secondBatch]) {
     }
   }
 }
-console.log(`${crossChecks} A1 cross-review checks passed across the two batches.`);
+console.log(`${crossChecks} A1 cross-review checks passed across the three batches.`);
 require('./a1-block1-expansion-test.cjs')(newDialogues,E);
 require('./a1-block1-refinement-test.cjs')(newDialogues,beforeRefinement,E);
 const coffee = all[0].turns[0];
@@ -173,5 +180,6 @@ require('./batch-test.cjs');
 require('./batch-independent-test.cjs');
 require('./a1-block1-independent-test.cjs');
 require('./a1-block2-independent-test.cjs')(secondBatch, E);
+require('./a1-block3-independent-test.cjs')(thirdBatch, E);
 
 require('./update-test.cjs');
