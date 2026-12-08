@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
   <meta name="theme-color" content="#f5f7fb">
-  <meta name="application-version" content="0.15.2">
+  <meta name="application-version" content="0.16">
   <title>Everyday</title>
   <style>
 :root{color-scheme:light;--bg:#f5f7fb;--panel:#fff;--soft:#eaf0f4;--ink:#192a37;--muted:#536370;--line:#dce3e9;--accent:#166c58;--accent-soft:#e7f2ed;--green:#126048;--green-bg:#def0e5;--yellow:#805000;--yellow-bg:#fff0ba;--red:#9c201d;--red-bg:#ffdcd9;--gray:#536370;--gray-bg:#e9edf2;--app-height:100svh;font:20px/1.4 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -43,7 +43,7 @@ button.version{border:0;background:transparent;padding:6px 4px;min-width:64px;mi
 <body>
   <header class="site-header">
     <a href="#" id="home-link" class="brand" aria-label="Everyday — на главную"><span class="brand-mark" aria-hidden="true">e.</span>everyday</a>
-    <button type="button" id="update-version" class="version" aria-label="Проверить обновления">v0.15.2</button>
+    <button type="button" id="update-version" class="version" aria-label="Проверить обновления">v0.16</button>
   </header>
   <main id="app"></main>
   <div id="toast" role="status" class="toast" hidden></div>
@@ -1132,6 +1132,8 @@ button.version{border:0;background:transparent;padding:6px 4px;min-width:64px;mi
   function normalize(text,frame){
     let normalized=String(text).normalize('NFKC').toLowerCase().replace(/[’‘]/g,"'");
     if(frame?.allowHasBeen)normalized=normalized.replace(/\b(it|that|he|she)'s(?=[ \t]+been\b)/g,'$1 has');
+    if(frame?.hasParticiples)normalized=normalized.replace(/\b([a-z]+)'s(?=[ \t]+([a-z]+)\b)/g,
+      (contraction,subject,next)=>frame.hasParticiples.includes(next)?subject+' has':contraction);
     return normalized
       .replace(/\b(it|that|he|she)'s(?=[ \t]+got\b)/g,'$1 has')
       .replace(/\b(i|we|you|he|she|they)'d better\b/g,'$1 had better')
@@ -1529,7 +1531,8 @@ button.version{border:0;background:transparent;padding:6px 4px;min-width:64px;mi
       const text=token.text.normalize('NFKC');
       // Keep unsupported words in place so they cannot disappear from an alignment.
       const next=tokens[index+1];
-      const withParticiple=next&&(/^got$/i.test(next.text)||(frame.allowHasBeen&&/^been$/i.test(next.text)))
+      const withParticiple=next&&(/^got$/i.test(next.text)||(frame.allowHasBeen&&/^been$/i.test(next.text))
+        ||frame.hasParticiples?.includes(next.text.toLowerCase()))
         &&/^[ \t]+$/.test(answer.slice(token.end,next.start));
       const word=/^[a-z0-9'’‘]+$/i.test(text)
         ?(withParticiple?normalize(text+' '+next.text,frame).slice(0,-next.text.length-1):normalize(text,frame))
@@ -3872,6 +3875,1359 @@ root.DIALOGUES.find(d=>d.id==='batch-bus').turns[8].assessment.cases.error.push(
 
 </script>
   <script>
+(function(root){
+  'use strict';
+  const turn = root.A1BatchTurn;
+  const {ask, request} = root.A1BatchForms;
+  const error = (pattern, fragment, note, correction, code) => ({
+    pattern, ...(typeof fragment === 'string' ? {fragment} : {fragmentPattern:fragment.source}), note, correction, code
+  });
+  const style = (from, to, note) => ({from, to, note});
+  const review = (intent, required, ellipsis, errors, styleAlternatives = [], context = {}) =>
+    ({intent, required, ellipsis, errors, styleAlternatives, ...context});
+  const choose = '(?:i (?:will take|will have|would like|want)|'+ask+' (?:have|get|take))';
+  const picnic = '(?:a|our|my|the) picnic';
+  const peach = '(?:a peach|a piece(?: of peach)?|a slice(?: of peach)?|one)';
+  const sixPeaches = '(?:six|6)(?: (?:of (?:those|these|them)|peaches|white peaches))?';
+  const fourPeaches = '(?:four|4)(?: (?:of (?:those|these|them)|peaches|white peaches))?';
+  const goodTaste = '(?:(?:it|that) is (?:good|great|nice|really good|delicious)|they (?:are|taste) (?:good|great|nice|really good|delicious)|(?:very |really )?(?:good|nice|delicious)|i (?:like|love) (?:them|these|the taste))';
+  const price = '(?:how much (?:are (?:they|these|the peaches)|do (?:they|these|the peaches) cost)|how much (?:for (?:these|them|the peaches))?|what do (?:these|they|the peaches) cost|what is the price(?: of (?:these|the peaches))?)';
+  const waterBottles = '(?:(?:some |a few )?(?:bottles of water|water bottles))';
+  const ownBag = '(?:i (?:have|have got|brought) (?:my own|a|my) bag|i have one|i do)';
+  const waterInBag = '(?:i (?:have|have got) '+waterBottles+' (?:in (?:it|my bag|the bag)|inside)|(?:it|my bag|the bag) (?:has|has got) '+waterBottles+' (?:in it|inside)|there are '+waterBottles+' (?:in (?:it|my bag|the bag)|inside)|(?:it|my bag|the bag) (?:has|has got) '+waterBottles+')';
+  const askBox = '(?:'+request+' put (?:them|these|the peaches) in(?:to)? a (?:small |little )?box|'+ask+' (?:get|have) (?:them|these|the peaches) in a (?:small |little )?box)';
+  const closeBox = '(?:'+request+' (?:close|shut|seal) (?:it|the box|that box|the lid)|'+request+' put the lid (?:on|on the box)(?: for me)?|'+ask+' (?:have|get) (?:it|the box) closed|'+request+' (?:close|shut) (?:it|the box) up)';
+  const rideBike = '(?:i (?:am (?:on|riding|taking) (?:a|my) bike|am going(?: (?:there|back|home))? by bike|am getting (?:there|back|home) by bike|am biking(?: (?:there|home|back))?|am cycling(?: (?:there|home|back))?|came (?:on (?:a|my) bike|by bike)))';
+
+  root.DIALOGUES.push({
+    id:'a1-market', topic:'farmers-market', topicLabel:'Рынок', level:'A1', length:'long', checking:'construction',
+    title:'Фрукты для пикника', speaker:'Продавец',
+    context:'Ты у фруктового прилавка на рынке. Сегодня у тебя пикник. С тобой сумка и бутылки с водой.',
+    authorSynopsis:'Покупатель пробует спелый персик, уточняет цену и вес, уменьшает покупку и просит коробку для поездки на велосипеде.',
+    tone:'Простой доброжелательный разговор с продавцом на рынке.',
+    reviewFunctions:[
+      'Назвать фрукт и цель покупки', 'Указать время пикника для выбора спелости', 'Попросить попробовать',
+      'Отозваться о вкусе и узнать цену', 'Выяснить примерное количество на фунт', 'Выбрать шесть',
+      'Уменьшить количество после взвешивания', 'Объяснить, чем уже занята сумка', 'Попросить отдельную коробку',
+      'Попросить закрыть коробку перед поездкой'
+    ],
+    turns:[
+      turn('Hi! What can I get you?', 'Здравствуйте! Что вам дать?',
+        'Мне нужны персики для пикника.', 'I need some peaches for a picnic.',
+        ['Peaches for a picnic, please.', 'I’m looking for some peaches for a picnic.', 'I’d like peaches for a picnic.', 'Do you have any peaches for a picnic?', 'I’m buying fruit for a picnic. I’d like peaches.', 'Could I get some peaches? They’re for a picnic.', 'I’m after some peaches for a picnic.', 'I want to get some peaches for a picnic.'],
+        ['(?:(?:i (?:need|would like(?: to (?:buy|get))?|want(?: to (?:buy|get))?|am looking for|am after)|'+ask+' (?:buy|get|have)) )?(?:some )?peaches for '+picnic,
+          '(?:do you have|have you got|got) (?:some |any )?peaches for '+picnic,
+          '(?:peaches|(?:i (?:need|want|would like)|'+ask+' (?:get|have)) (?:some )?peaches) (?:they are|it is) for '+picnic,
+          'for (?:a|the|our|my) picnic (?:i (?:need|want|would like)|'+ask+' (?:get|have)) (?:some )?peaches',
+          'i (?:am (?:looking for|buying)|need) (?:some )?fruit for (?:a|the|our|my) picnic (?:i (?:would like|want)|'+ask+' (?:get|have)) (?:some )?peaches'],
+        {correct:['I’d like some peaches for our picnic.', 'Can I have peaches for a picnic?', 'For a picnic, I need some peaches.'],
+          acceptable:['I wish to buy some peaches for a picnic.'],
+          error:['I need some peaches for picnic.', 'I am look for peaches for a picnic.'],
+          unknown:['Some peaches, please.', 'I need apples for a picnic.', 'I need some peaches for dinner.', 'I need any peaches for a picnic.']},
+        review('Попросить персики и объяснить, для чего.', 'Персики для пикника.', 'Peaches for a picnic передает продукт и цель без I need.',
+          [error('(?:i (?:need|would like|want) )?(?:some )?peaches for picnic','picnic','Перед picnic в единственном числе в этой фразе нужен определитель: for a picnic.','I need some peaches for a picnic.','missing-determiner'),
+            error('i am look for (?:some )?peaches for a picnic','look','После am для действия сейчас нужна форма looking.','I’m looking for peaches for a picnic.')],
+          [style('I wish to buy','I’d like','I wish to buy звучит официальнее, чем обычная просьба у прилавка.')])),
+
+      turn('Oh, nice. When are you going?', 'О, здорово. Когда идёте?',
+        'Сегодня, чуть позже.', 'Later today.',
+        ['This afternoon.', 'We’re going this afternoon.', 'It’s this afternoon.', 'The picnic’s this afternoon.', 'We’re having it this afternoon.', 'Today, in the afternoon.', 'This afternoon, a little later.', 'We’re going later this afternoon.'],
+        ['(?:we (?:are going|are going to go|will go|go|are having (?:the picnic|it)|have (?:our|the) picnic) |(?:it|the picnic) is )?(?:later )?this afternoon(?: a little later)?',
+          '(?:we (?:are going|will go|are having (?:the picnic|it)) |(?:it|the picnic) is )?(?:(?:a (?:little|bit) )?later (?:on )?today|today in the afternoon|in the afternoon today)',
+          'this afternoon (?:we (?:are going|will go)|is when (?:we are going|the picnic is))'],
+        {correct:['It’s later this afternoon.', 'We’ll go this afternoon.', 'We’re going in the afternoon today.'],
+          error:['We going this afternoon.', 'We are going on this afternoon.'],
+          unknown:['Tomorrow afternoon.', 'Today.', 'This morning.']},
+        review('Сообщить время, чтобы продавец предложил подходящую спелость.', 'Позже в тот же день.', 'В ответ на When достаточно назвать время.',
+          [error('we going (?:later )?this afternoon','going','В полной фразе с we перед going нужно are.','We’re going this afternoon.','missing-auxiliary'),
+            error('we (?:are going|will go) on this afternoon','on','С this afternoon предлог on не нужен.','We’re going this afternoon.')],
+          [],{beContractions:['picnic']})),
+
+      turn('How about these white peaches? They’re ready to eat.', 'Как насчёт этих белых персиков? Они уже спелые.',
+        'Можно попробовать кусочек?', 'Can I try a piece?',
+        ['Can I taste one?', 'Could I try a piece?', 'Can I have a taste?', 'Could I try a slice?', 'May I have a small piece to try?', 'Could I get a sample?', 'Can I try some?', 'Any chance I could taste one?', 'Is it OK if I try a piece?', 'Do you have a piece I can try?'],
+        [ask+' (?:try|taste|sample) (?:some(?: of (?:those|these|it))?|a (?:small |little )?(?:bite|bit|piece)|a slice|one(?: of (?:those|these|them))?|a peach|it)',
+          ask+' (?:have|get) (?:a (?:little )?taste|a sample|'+peach+'(?: to (?:try|taste))?|a small piece to (?:try|taste)|a bite)',
+          '(?:is it (?:ok|okay|all right) if|do you mind if) i (?:try|taste) (?:one|some|a piece|a slice|it)',
+          '(?:do you have|have you got) (?:a sample|a piece|a slice|some) i (?:can|could) (?:try|taste)',
+          'would it be (?:ok|okay|all right) if i (?:tried|tasted) (?:one|some|a piece|a slice|it)',
+          'any chance i (?:can|could) (?:try|taste) (?:one|some|a piece|a slice)',
+          '(?:could|would) you (?:give|get) me (?:a piece|a sample|a slice|a bite)(?: to (?:try|taste))?'],
+        {correct:['Can I have a bite?', 'Do you mind if I taste one?', 'Could you give me a slice to try?'],
+          acceptable:['Would it be permissible for me to try a piece?'],
+          error:['Can I try piece?', 'Could I to taste one?'],
+          unknown:['Can I buy these?', 'Can I try a whole box?', 'I don’t want to try them.']},
+        review('Попросить дать попробовать персик.', 'Просьба о пробе.', 'One и a piece отсылают к персикам; название повторять не нужно.',
+          [error(ask+' (?:try|taste|have|get) (?:piece|slice|sample)',/\b(?:piece|slice|sample)\b/, 'Для одной пробы нужен артикль: a piece, a slice, a sample.','Can I try a piece?','missing-determiner'),
+            error(ask+' to (?:taste|try) (?:one|a piece|a slice|some)','to','После can, could и may идёт глагол без to.','Could I taste one?')],
+          [style('Would it be permissible for me to','Could I','Такая просьба звучит формальнее обычного разговора на рынке.')])),
+
+      turn('What do you think?', 'Ну как?',
+        'Вкусные. Сколько стоят?', 'They’re good. How much are they?',
+        ['Really good. How much?', 'These are good. How much are they?', 'I like them. How much do they cost?', 'Delicious! How much for these?', 'They taste great. What’s the price?', 'Nice! How much are the peaches?', 'That’s good. How much are these?', 'Tastes good. How much?', 'How much are these? They’re really good.'],
+        [goodTaste+' '+price, price+' '+goodTaste,
+          '(?:that is (?:good|really good|great|nice)|these (?:are|taste) (?:good|really good|great|nice|delicious)|(?:it )?tastes (?:good|really good|great|nice|delicious)) '+price,
+          '(?:these are|they are|that is) (?:good|great|really good|delicious) (?:what do you charge|how much do you charge for (?:them|these|the peaches))'],
+        {correct:['They taste nice. How much do these cost?', 'I love these. How much for them?', 'Good. What’s the price of the peaches?'],
+          acceptable:['They are good. What is the asking price?'],
+          error:['They tastes good. How much are they?', 'They’re good. How much does they cost?'],
+          unknown:['How much are they?', 'These are too sour. How much?', 'They’re good. How much is the box?']},
+        review('Оценить вкус и узнать цену персиков.', 'Положительная оценка и вопрос о цене.', 'Good. How much? передает обе части, когда проба и товар уже известны.',
+          [error('they tastes (?:good|really good|great|nice|delicious) '+price,'tastes','В настоящем времени с they нужно taste, без -s.','They taste good. How much are they?'),
+            error(goodTaste+' how much does (?:they|these|the peaches) cost','does','Для вопроса с множественным числом используется do: How much do they cost?','They’re good. How much do they cost?')],
+          [style('the asking price','the price','Asking price обычно говорят при обсуждении цены, о которой можно торговаться. Здесь достаточно price.')],
+          {stage:'Продавец даёт тебе дольку белого персика. Ты пробуешь.'})),
+
+      turn('Three dollars a pound.', 'Три доллара за фунт.',
+        'Это примерно сколько персиков?', 'About how many peaches is that?',
+        ['About how many is that?', 'How many peaches is that, roughly?', 'How many peaches are in a pound?', 'About how many peaches make a pound?', 'How many of these are in a pound, more or less?', 'How many peaches do you get in a pound?', 'How many to a pound?', 'About how many peaches per pound?', 'How many peaches would that be?'],
+        ['(?:about |roughly |around )?how many(?: (?:peaches|of (?:these|them)))? (?:is that|would that be|are (?:there )?(?:in|to) (?:a|one) pound|(?:make(?: up)?|weigh) (?:a|one) pound|do (?:i|you) get in (?:a|one) pound)(?: (?:about|roughly|more or less|approximately))?',
+          '(?:about |roughly |around )?how many(?: (?:peaches|of (?:these|them)))? (?:per pound|to (?:the|a|one) pound|in (?:a|one) pound|for (?:three|3) dollars)',
+          'how many(?: (?:peaches|of (?:these|them)))? (?:come to|add up to) (?:a|one) pound(?: (?:roughly|more or less))?',
+          '(?:a|one) pound is (?:about |roughly )?how many(?: peaches)?'],
+        {correct:['How many of these make one pound?', 'About how many peaches are there in a pound?', 'How many peaches for three dollars?'],
+          acceptable:['Approximately how many peaches is that?'],
+          error:['How much peaches are in a pound?', 'About how many peach is that?'],
+          unknown:['How many peaches in two pounds?', 'How much is a pound?', 'How much does one peach cost?', 'How many peaches do I get for a pound?']},
+        review('Перевести вес в примерное количество штук.', 'Сколько персиков примерно составляет фунт.', 'That относится к одному фунту; можно опустить peaches, если остается how many и ясная отсылка.',
+          [error('(?:about )?how much peaches (?:is that|are (?:there )?in a pound)','much','Штуки считаются: в вопросе о количестве персиков нужно how many peaches.','About how many peaches is that?'),
+            error('(?:about )?how many peach (?:is that|are (?:there )?in a pound)','peach','После how many здесь нужно множественное число peaches.','About how many peaches is that?')],
+          [style('approximately','about','В непринуждённом вопросе у прилавка about звучит проще.')])),
+
+      turn('With these? About three. How many would you like?', 'Таких? Штуки три. Сколько вам?',
+        'Возьму шесть.', 'I’ll take six.',
+        ['Six, please.', 'Six of those, please.', 'I’d like six.', 'Could I get six peaches?', 'I’ll have six of them.', 'Let’s do six.', 'Can I get half a dozen?', 'Half a dozen, please.', 'Make it six.'],
+        ['(?:'+choose+' |let us (?:do|go with|make it) |make it )?'+sixPeaches+'(?: for me)?',
+          '(?:'+choose+' |let us (?:do|go with) )?half (?:a|one) dozen(?: (?:of (?:those|these|them)|peaches))?',
+          '(?:you can )?(?:give|get) me '+sixPeaches],
+        {correct:['Can I have six of these?', 'I will take half a dozen peaches.', 'Let’s go with six.'],
+          acceptable:['I wish to purchase six peaches.'],
+          error:['I’ll took six.', 'Can I have six peach?', 'I’ll take three.'],
+          unknown:['I’ll take sixty.', 'I’ll take six apples.', 'I don’t want six.']},
+        review('Выбрать количество перед взвешиванием.', 'Шесть персиков.', 'Six достаточно: предмет указан вопросом продавца.',
+          [error('i will took '+sixPeaches,'took','После will нужна начальная форма take.','I’ll take six.'),
+            error('(?:'+choose+' )?(?:six|6) peach','peach','После six здесь нужна форма peaches.','Can I have six peaches?'),
+            error('(?:'+choose+' )?(?:three|3)(?: peaches)?',/\b(?:three|3)\b/, 'В задании покупатель выбирает шесть персиков, а здесь три.','I’ll take six.','wrong-quantity')],
+          [style('I wish to purchase','I’d like','Для разговора с продавцом I’d like звучит проще, чем I wish to purchase.')],
+          {allowLets:true})),
+
+      turn('That’s a little over two pounds. Six fifty.', 'Чуть больше двух фунтов. Шесть долларов пятьдесят центов.',
+        'Тогда лучше четыре.', 'Just four, then.',
+        ['Four instead, please.', 'I’ll take four, then.', 'Better make it four.', 'Could we do four instead?', 'Can I get just four?', 'Let’s go with four instead.', 'I think I’ll take four.', 'Four is enough, thanks.', 'Make it four, please.', 'On second thought, just four.'],
+        ['(?:then |actually |on second thought |in that case )?(?:(?:'+choose+'|(?:can|could) we (?:do|make (?:it|that))|let us (?:do|go with)|(?:better )?make (?:it|that)|i will go with|i (?:think|guess) i will (?:take|have)) )?(?:just |only )?'+fourPeaches+'(?: (?:instead|then))?',
+          fourPeaches+' (?:will (?:do|be enough|be fine)|is (?:enough|fine)|should be enough)(?: then)?',
+          'i (?:would rather|had better) (?:take|get|have) '+fourPeaches,
+          '(?:drop|make|change) (?:it|that) to '+fourPeaches],
+        {correct:['In that case, I’d like four.', 'Could we make it just four?', 'Four will do, then.'],
+          acceptable:['I would prefer to purchase four instead.'],
+          error:['I’ll takes four then.', 'Only four peach.'],
+          unknown:['Just two, then.', 'Four dollars.', 'Four more, please.']},
+        review('Уменьшить количество после объявления цены.', 'Всего четыре вместо шести.', 'Four в контексте вопроса о количестве и цены означает новую покупку целиком, не прибавление.',
+          [error('i will takes '+fourPeaches+'(?: then)?','takes','После will нужна начальная форма take.','I’ll take four, then.'),
+            error('(?:only |just )?(?:four|4) peach(?: then)?','peach','После four здесь нужна форма peaches.','Just four peaches, then.')],
+          [style('I would prefer to purchase','I’d like','У прилавка I’d like естественнее передаёт изменение выбора.')],
+          {allowLets:true,stage:'Продавец кладёт шесть персиков на весы.'})),
+
+      turn('Four comes to four fifty. Do you have a bag?', 'Четыре выйдут в четыре доллара пятьдесят центов. У вас есть сумка?',
+        'Да, но в ней бутылки с водой.', 'Yes, but I have bottles of water in it.',
+        ['Yes, but there are water bottles in it.', 'I do, but it has water bottles in it.', 'It’s got bottles of water in it.', 'Yes, but there are water bottles in my bag.', 'I brought a bag, but it has water bottles inside.', 'Yes, but I’ve got a few bottles of water in there.', 'I do. There are some bottles of water inside.', 'I have a bag, but there are bottles of water in it.'],
+        ['(?:'+ownBag+' (?:but )?|but )?'+waterInBag+'(?: though)?',
+          '(?:'+ownBag+' (?:but )?|but )?(?:i (?:have|have got)|there are) '+waterBottles+' in there',
+          '(?:but )?'+waterBottles+' are in (?:it|my bag|the bag)',
+          '(?:'+ownBag+' (?:but )?|but )?(?:it|my bag) is (?:full of|filled with) '+waterBottles],
+        {correct:['I’ve got a bag, but it has bottles of water in it.', 'But there are a few water bottles inside.', 'Yes, but I have water bottles in my bag.'],
+          acceptable:['Yes, but my bag contains bottles of water.'],
+          error:['Yes, but there are a bottles of water in it.', 'Yes, but I have bottle of water in it.'],
+          unknown:['Yes, but it’s empty.', 'Yes, but I have water in it.', 'No, I don’t have a bag.', 'Yes, it has books in it.']},
+        review('Подтвердить наличие сумки и объяснить, что там уже бутылки.', 'В своей сумке находятся бутылки с водой.', 'Разговорное yes можно опустить, когда нахождение бутылок в сумке явно названо.',
+          [error('(?:but )?there are a (?:bottles of water|water bottles) in (?:it|the bag|my bag|there)','a','Артикль a не ставится перед множественным bottles.','Yes, but there are bottles of water in it.'),
+            error('(?:but )?i (?:have|have got) bottle of water in (?:it|my bag|the bag)','bottle','В задании бутылок несколько, поэтому нужно bottles. Для одной было бы a bottle.','Yes, but I have bottles of water in it.')],
+          [style('my bag contains','my bag has','Contains звучит как описание содержимого в описи. В разговоре можно сказать has.')])),
+
+      turn('These are soft. They need a little room.', 'Они мягкие. Их лучше не прижимать.',
+        'Можно положить их в коробку?', 'Could you put them in a box?',
+        ['Can you put them in a box?', 'Could I get them in a box?', 'In a box, please.', 'Could you box them up?', 'Do you have a box for them?', 'Could I have a box for these?', 'Would you mind putting them in a box?', 'A box for them, please.', 'Would a box work?'],
+        [askBox, '(?:in a (?:small |little )?box|a (?:small |little )?box(?: for (?:these|them|the peaches))?)',
+          '(?:do you have|have you got|'+ask+' (?:get|have)) a (?:small |little )?box for (?:them|these|the peaches)',
+          '(?:'+request+' box (?:them|these|the peaches)(?: up)?(?: for me)?|would you mind putting (?:them|these|the peaches) (?:in|into) a (?:small |little )?box)',
+          '(?:(?:can|could|shall) (?:i|we) put (?:them|these|the peaches) (?:in|into) a (?:small |little )?box|would a box work(?: for (?:these|them))?)',
+          '(?:do you have|have you got) a (?:small |little )?box (?:you|we) (?:can|could) put (?:them|these|the peaches) in'],
+        {correct:['Can we put these in a little box?', 'Could you put the peaches into a box?', 'Do you have a small box for the peaches?'],
+          acceptable:['Can you place the peaches in a box?'],
+          error:['Could you put them in box?', 'Can you puts them in a box?'],
+          unknown:['Could you put them in my bag?', 'Can you throw the box away?', 'Could you put the water bottles in a box?']},
+        review('Выбрать упаковку, которая защитит мягкие фрукты.', 'Персики нужно положить в коробку.', 'В коротком In a box ясно, что в коробку кладут персики.',
+          [error(request+' put (?:them|these|the peaches) (?:in|into) box','box','Перед одним предметом нужен определитель: in a box.','Could you put them in a box?','missing-determiner'),
+            error(request+' puts (?:them|these|the peaches) (?:in|into) a box','puts','После can, could и would употребляется начальная форма put.','Can you put them in a box?')],
+          [style('place the peaches','put the peaches','Place грамматично, но для короткой бытовой просьбы привычнее put.')])),
+
+      turn('Here you go. I left the lid open so you can see them.', 'Вот. Я оставил крышку открытой, чтобы вы могли посмотреть.',
+        'Закройте коробку, пожалуйста. Я еду на велосипеде.', 'Could you close the box? I’m going by bike.',
+        ['Could you close it? I’m on a bike.', 'Can you put the lid on? I’m biking home.', 'Close it up, please. I’m riding my bike.', 'Can you shut the lid? I came by bike.', 'Could you close the box? I’m going home by bike.', 'Can you close it up? I’m taking my bike.', 'I’m on my bike. Could you close it?', 'Lid on, please. I’m biking.'],
+        [closeBox+' (?:because )?'+rideBike, rideBike+' (?:so )?'+closeBox,
+          '(?:(?:close|shut|seal) (?:it|the box|that box|the lid)(?: up)?|(?:put the )?lid on(?: the box)?)(?: please)? (?:because )?'+rideBike,
+          '(?:would you mind (?:closing (?:it|the box|the lid)|putting the lid on)) '+rideBike,
+          '(?:(?:can|could) you close (?:the box|it)) (?:i (?:have|have got) (?:my|a) bike (?:with me|outside)|i am taking (?:these|them) home on my bike)'],
+        {correct:['I’m cycling home. Could you put the lid on?', 'Could you shut the box? I came on my bike.', 'Could you close it because I’m going back by bike?'],
+          acceptable:['Could you close the box? I’m traveling by bicycle.'],
+          error:['Could you closes the box? I’m on my bike.', 'Could you close box? I’m on my bike.'],
+          unknown:['Could you close the box?', 'Could you close it? I’m taking the bus.', 'Could you leave it open? I came by bike.']},
+        review('Попросить закрыть коробку для перевозки на велосипеде.', 'Закрыть коробку, потому что покупатель едет на велосипеде.', 'It или lid отсылает к коробке; причина по-прежнему нужна.',
+          [error(request+' closes (?:it|the box|the lid) '+rideBike,'closes','После can, could и would нужна форма close.','Could you close the box? I’m on my bike.'),
+            error(request+' close box '+rideBike,'box','Для известной коробки нужен определитель the.','Could you close the box? I’m on my bike.','missing-determiner')],
+          [style('I am traveling by bicycle','I’m on my bike','В бытовом разговоре I’m on my bike звучит проще, чем traveling by bicycle.')],
+          {stage:'Ты платишь, а продавец ставит коробку с четырьмя персиками на прилавок.'}))
+    ],
+    ending:{en:'Sure. There you go. Enjoy your picnic!',ru:'Конечно. Вот так. Хорошего пикника!'}
+  });
+
+  const destination = '(?:milltown|mill town)';
+  const trainThere = '(?:train|train to '+destination+')';
+  const nextTrain = '(?:the next|the first|the earliest|the soonest) '+trainThere;
+  const returnTrip = '(?:(?:round trip|return)|(?:a|one) (?:round trip|return)(?: ticket)?|a ticket (?:there and back|both ways)|both ways|there and back|a ticket back too)';
+  const eveningReturn = '(?:(?:i (?:am (?:coming|going|getting|heading)|will (?:come|go|get|head|be (?:coming|going|getting|heading))|(?:need|want) to (?:come|go|get|head)|(?:am going to|plan to) (?:come|go|get|head)) back|i (?:am returning|will return|plan to return)|i (?:will be|am) back|returning|coming back|going back|back) (?:this evening|tonight|later this evening))';
+  const platformTwo = '(?:(?:platform|track) (?:two|2)|(?:number )?(?:two|2))';
+  const ways = '(?:get|go|walk)';
+  const heavyBag = '(?:(?:i (?:have|have got)|i am (?:carrying|traveling with)|i brought) (?:a|this|my) heavy (?:bag|suitcase)|(?:this|my|the) (?:bag|suitcase) is (?:really |very |too )?heavy|it is a heavy (?:bag|suitcase)|(?:a )?heavy (?:bag|suitcase))';
+  const elevator = '(?:is there (?:an elevator|a lift)(?: (?:here|nearby|down there))?|do you have (?:an elevator|a lift)|where is (?:the elevator|the lift)|(?:(?:an|any) elevator|(?:a|any) lift|elevator|lift|any (?:elevators|lifts))(?: (?:here|nearby))?)';
+  const showTicket = '(?:show|have someone check|let someone see) (?:my|the|this) ticket';
+  const beforeBoarding = '(?:before (?:i (?:get on(?: the train)?|board(?: the train)?)|getting on(?: the train)?|boarding(?: the train)?))';
+
+  root.DIALOGUES.push({
+    id:'a1-train', topic:'train-station', topicLabel:'Поезд', level:'A1', length:'long', checking:'construction',
+    title:'На маленькой станции', speaker:'Сотрудник станции',
+    context:'Ты с тяжёлой сумкой на небольшой станции. Хочешь съездить в Миллтаун (Milltown) и вернуться сегодня. Рядом с автоматом сотрудник продаёт билеты.',
+    authorSynopsis:'Пассажир покупает билет туда и обратно, сверяет новое место отправления и находит путь к платформе по указаниям сотрудника.',
+    tone:'Вежливый, непринуждённый разговор пассажира с сотрудником маленькой станции.',
+    reviewFunctions:[
+      'Назвать назначение и попросить билет', 'Уточнить поездку туда и обратно и время возвращения', 'Узнать время ближайшего поезда',
+      'Спросить о пересадке', 'Найти платформу отправления', 'Сверить сообщение на табло', 'Узнать путь к новой платформе',
+      'Найти лифт для тяжёлой сумки', 'Проверить, когда предъявлять билет', 'Поблагодарить и уйти к платформе'
+    ],
+    turns:[
+      turn('Good morning. What can I do for you?', 'Доброе утро. Чем могу помочь?',
+        'Билет до Миллтауна, пожалуйста.', 'A ticket to Milltown, please.',
+        ['One ticket to Milltown, please.', 'Can I get a ticket to Milltown?', 'Could I have a ticket to Milltown?', 'I’d like a ticket to Milltown.', 'To Milltown, please.', 'Milltown, please.', 'I need a ticket to Milltown.', 'May I buy a ticket to Milltown?', 'Can I get one for Milltown?'],
+        ['(?:(?:'+choose+'|i need|'+ask+' buy) )?(?:a|one|1) ticket (?:to|for) '+destination,
+          '(?:to |for |(?:one|1) (?:to|for) )?'+destination,
+          '(?:'+ask+' (?:buy|get|have)|i (?:need|want|would like)) one (?:for|to) '+destination,
+          '(?:i (?:am going|need to go|want to go) to '+destination+' (?:'+ask+' (?:get|have|buy) a ticket|i (?:need|would like) a ticket))'],
+        {correct:['Could I buy a ticket for Milltown?', 'Can I get a ticket to Mill Town?', 'I want to go to Milltown. Can I buy a ticket?'],
+          acceptable:['I wish to purchase a ticket to Milltown.'],
+          error:['Can I get ticket to Milltown?', 'Can I gets a ticket to Milltown?'],
+          unknown:['A ticket from Milltown.', 'One to Hilltown, please.', 'Two tickets to Milltown.']},
+        review('Попросить один билет и назвать станцию назначения.', 'Назначение Миллтаун, один билет.', 'У стойки назначения достаточно, если отдельный билет по умолчанию нужен одному говорящему.',
+          [error('(?:'+choose+' |i need )?ticket (?:to|for) '+destination,'ticket','Перед ticket в единственном числе нужен определитель: a ticket.','A ticket to Milltown, please.','missing-determiner'),
+            error(ask+' (?:gets|has) (?:a|one) ticket to '+destination,/\b(?:gets|has)\b/,'После can, could и may нужна начальная форма глагола: get или have.','Can I get a ticket to Milltown?')],
+          [style('I wish to purchase','I’d like','У билетной стойки I’d like звучит обычнее и короче.')])),
+
+      turn('Just one way?', 'Только в одну сторону?',
+        'Туда и обратно. Я вернусь вечером.', 'Round trip. I’ll come back this evening.',
+        ['No, round trip. I’ll be back tonight.', 'Both ways. I’m coming back this evening.', 'A round-trip ticket, please. I’m coming back tonight.', 'A return ticket. I’m coming back this evening.', 'There and back. I’ll come back tonight.', 'No, I need a round trip. I’ll be back this evening.', 'Round trip, back tonight.', 'Both ways, returning this evening.', 'I’m coming back tonight, so I’ll take a round-trip ticket.'],
+        ['(?:no )?(?:(?:'+choose+'|i need) )?'+returnTrip+'(?: please)? (?:and )?'+eveningReturn,
+          eveningReturn+' (?:so )?(?:(?:'+choose+'|i need) )?'+returnTrip,
+          '(?:no )?'+returnTrip+' (?:back|return) (?:this evening|tonight)'],
+        {correct:['No, a ticket there and back. I’ll return tonight.', 'Round trip, please. Coming back tonight.', 'I’m going back this evening, so I’d like a return ticket.'],
+          acceptable:['A return ticket. I shall return this evening.'],
+          error:['Round trip. I will to come back tonight.', 'No. I need round trip ticket. I’ll come back tonight.'],
+          unknown:['Round trip.', 'I’ll come back tonight.', 'One way. I’ll come back this evening.', 'Yes, round trip. I’ll come back this evening.', 'A round trip. I’m coming back tomorrow.']},
+        review('Уточнить, что нужен билет обратно на сегодня вечером.', 'Поездка в обе стороны, возвращение вечером сегодня.', 'Round trip, back tonight сообщает обе детали без полной фразы.',
+          [error('(?:no )?'+returnTrip+' i will to (?:come|go|get) back (?:this evening|tonight)','to','После will употребляется начальная форма глагола без to.','Round trip. I’ll come back tonight.'),
+            error('(?:no )?i need round trip ticket '+eveningReturn,'round trip ticket','Перед ticket в единственном числе нужен определитель всего словосочетания: a round-trip ticket.','I need a round-trip ticket. I’ll come back tonight.','missing-determiner')],
+          [style('I shall return','I’ll come back','I shall return звучит официально для обычного разговора у кассы.')],
+          {rejectAffirmed:true})),
+
+      turn('Here you go. You can take any train back today.', 'Вот, пожалуйста. Обратно сегодня можно ехать любым поездом.',
+        'Во сколько ближайший поезд?', 'What time is the next train?',
+        ['When’s the next train?', 'When does the next train leave?', 'What time does the next train go?', 'When is the next train to Milltown?', 'What time’s the next one?', 'When’s the next one out?', 'When’s the next train to Milltown leaving?', 'How soon does the next train leave?', 'Do you know when the next train leaves?', 'When can I get the next train?'],
+        ['(?:when|what time|how soon) (?:does '+nextTrain+' (?:leave|go|depart)|is '+nextTrain+'(?: (?:leaving|going|out))?)',
+          '(?:when|what time) (?:is the next one(?: (?:out|leaving))?|does the next one (?:leave|go))',
+          '(?:do you know|'+request+' tell me) (?:when|what time) (?:'+nextTrain+' (?:leaves|goes|departs|is leaving|is)|the next one (?:leaves|is leaving|is))',
+          '(?:when|what time|how soon) can i (?:get|take|catch) '+nextTrain,
+          '(?:when|what time) is '+nextTrain+' due(?: to leave)?',
+          'the next train (?:is at what time|leaves when|leaves at what time)'],
+        {correct:['What time does the next one leave?', 'Could you tell me what time the next train to Milltown goes?', 'How soon can I catch the next train?'],
+          acceptable:['At what time does the next train depart?'],
+          error:['When does the next train leaves?', 'What time the next train is?'],
+          unknown:['What time is the last train?', 'When does my train get to Milltown?', 'What time is the train back?']},
+        review('Узнать отправление ближайшего поезда туда.', 'Время ближайшего отправления в Миллтаун.', 'Вопрос о next one у стойки после оформления билета отсылает к ближайшему отправлению.',
+          [error('(?:when|what time) does '+nextTrain+' (?:leaves|goes|departs)',/\b(?:leaves|goes|departs)\b/, 'После does употребляется начальная форма: leave, go или depart.','When does the next train leave?'),
+            error('what time '+nextTrain+' is',/\bis$/, 'В самостоятельном вопросе ставим is перед подлежащим: What time is the next train?','What time is the next train?')],
+          [style('At what time','What time','At what time звучит чуть официальнее обычного вопроса на станции.')],
+          {beContractions:['when'],stage:'Ты расплачиваешься за билет у стойки.'})),
+
+      turn('The next one leaves at nine twenty.', 'Ближайший отправляется в девять двадцать.',
+        'Мне нужно пересаживаться?', 'Do I have to change trains?',
+        ['Do I need to change trains?', 'Do I have to switch trains?', 'Will I need to change?', 'Do I need to transfer?', 'Is it a direct train?', 'Does it go straight to Milltown?', 'Any transfers?', 'Is it direct?', 'Can I stay on this train all the way?', 'Do I have to take another train?'],
+        ['(?:do i (?:have|need) to|will i (?:have|need) to|am i going to (?:have|need) to|would i have to) (?:change(?: trains)?|switch(?: trains)?|transfer|take another train|get on another train)',
+          '(?:is (?:it|that|this|this train|that train|the train) direct|is (?:it|that|this) a direct train(?: to '+destination+')?|is (?:it|that|this) direct to '+destination+')',
+          'does (?:it|the train|this train|that train) go (?:straight|direct|directly|all the way) to '+destination,
+          '(?:are there )?(?:any |no )?(?:transfers|changes)(?: on the way)?',
+          '(?:can i (?:stay|go all the way) on (?:this|that|the same|one) train(?: (?:all the way|to '+destination+'))?|do i (?:have|need) to get off anywhere|(?:will i|do i) change trains)'],
+        {correct:['Will I have to switch?', 'Is this direct to Milltown?', 'Do I have to get off anywhere?'],
+          acceptable:['Is it necessary to change trains?'],
+          error:['Do I need change trains?', 'Do I have to changes trains?'],
+          unknown:['Does this train stop anywhere?', 'Can I change my ticket?', 'I need to switch trains.']},
+        review('Проверить, нужна ли пересадка.', 'Вопрос о прямой поездке или смене поезда.', 'Change, switch и transfer здесь ясны без названия линии и без повторения trains.',
+          [error('do i (?:need|have) (?:change(?: trains)?|switch(?: trains)?|transfer)',/\b(?:change|switch|transfer)\b/, 'В вопросе с do I need или do I have перед действием нужно to.','Do I need to change trains?'),
+            error('do i (?:need|have) to (?:changes trains|switches trains|transfers)',/\b(?:changes|switches|transfers)\b/, 'После to нужна начальная форма: change, switch, transfer.','Do I have to change trains?')],
+          [style('Is it necessary to','Do I need to','Для вопроса у кассы Do I need to звучит разговорнее.')])),
+
+      turn('No, you can stay on that train all the way.', 'Нет, на нём можно ехать до самого Миллтауна.',
+        'С какой платформы он отправляется?', 'What platform does it leave from?',
+        ['Which platform?', 'What track is it on?', 'What platform is it?', 'Which platform is it leaving from?', 'What platform is the train on?', 'Which track does it leave from?', 'Where do I catch it?', 'What’s the platform number?', 'Do you know which track I need?', 'What platform do I go to?'],
+        ['(?:what|which) (?:platform|track)(?: number)?(?: (?:does (?:it|the train|that train|the next train) (?:go|depart|leave) from|is (?:it|the train|that train|the next train) (?:(?:going|departing|leaving) from|on)|is it|(?:do (?:i|we)|should (?:i|we)) (?:go to|use|head to|(?:catch|get|take) (?:it|the train) from|(?:leave|go) from)))?',
+          '(?:do you know|'+request+' tell me) (?:what|which) (?:platform|track) (?:(?:it|the train) (?:leaves from|is on|is leaving from)|i (?:need|should go to))',
+          'what is (?:its|the) (?:track|platform)(?: number)?',
+          'where (?:do i|can i|should i) (?:take|catch|get on|board) (?:it|the train|that train)',
+          'from (?:what|which) (?:platform|track) is (?:it|the train) (?:departing|leaving)'],
+        {correct:['Which track should I use?', 'Could you tell me which platform the train leaves from?', 'What’s its track number?'],
+          acceptable:['From which platform does the train depart?'],
+          error:['What platform does it leaves from?', 'Which platform do it leave from?'],
+          unknown:['What time does it leave?', 'Does it stop here?', 'Which platform does the train back leave from?']},
+        review('Получить номер платформы отправления.', 'Вопрос о платформе или пути нужного поезда.', 'Which platform? достаточно, поезд известен.',
+          [error('(?:what|which) (?:platform|track) does (?:it|the train) leaves from','leaves','После does нужна форма leave.','What platform does it leave from?'),
+            error('(?:what|which) (?:platform|track) do (?:it|the train) leave from','do','С it или the train в этом вопросе нужен does.','Which platform does it leave from?')],
+          [style('From which platform does the train depart','Which platform does the train leave from','Перенос from в начало звучит более официально. В разговоре привычно оставить from в конце вопроса.')])),
+
+      turn('Platform one, straight ahead.', 'Первая платформа, прямо перед вами.',
+        'На табло написано: платформа два.', 'The screen says platform two.',
+        ['It says platform two on the screen.', 'The board says track two.', 'The sign says platform two.', 'The board shows platform two.', 'It says number two on the board.', 'Platform two, according to the screen.', 'On the screen, it says track two.', 'The screen has it on track two.', 'I see platform two on the board.', 'But the screen says two.'],
+        ['(?:but )?(?:the (?:screen|board|sign|display|departure board) (?:says|shows)|it (?:says|shows|is showing)) '+platformTwo+'(?: on the (?:screen|board|sign|display|departure board)| up there)?',
+          '(?:but )?i (?:see|can see|am seeing) '+platformTwo+' on the (?:screen|board|sign|display|departure board)',
+          '(?:but )?on the (?:screen|board|sign|display|departure board) (?:it (?:says|shows|is showing)|i (?:see|can see|am seeing)) '+platformTwo,
+          platformTwo+' (?:according to|is on|on) the (?:screen|board|sign|display|departure board)',
+          'the (?:screen|board|display) (?:has it on|lists it (?:on|under)) '+platformTwo,
+          '(?:but )?it is '+platformTwo+' on the (?:screen|board|sign|display)'],
+        {correct:['But the departure board shows track 2.', 'It says two on the screen.', 'I can see platform 2 on the display.'],
+          acceptable:['The screen indicates platform two.'],
+          error:['The board say platform two.', 'It say track two on the screen.'],
+          unknown:['The screen says platform one.', 'I want to go to platform two.', 'The board says two trains.', 'I see two.']},
+        review('Указать на расхождение между указанием и табло.', 'Табло указывает платформу два.', 'Two после номера платформы понятно при явной ссылке на табло.',
+          [error('(?:but )?the (?:screen|board|sign|display) say '+platformTwo,'say','С подлежащим в единственном числе здесь нужно says.','The screen says platform two.'),
+            error('it say '+platformTwo+' on the (?:screen|board|sign|display)','say','С it в настоящем времени нужна форма says.','It says track two on the screen.')],
+          [style('indicates','says','Indicates звучит формальнее разговорного says в коротком замечании о табло.')],
+          {stage:'Табло за спиной сотрудника обновляется. Возле поезда на Миллтаун теперь стоит цифра 2.'})),
+
+      turn('You’re right. It just changed.', 'Вы правы. Только что поменялось.',
+        'Как туда пройти?', 'How do I get there?',
+        ['How can I get there?', 'Which way is it?', 'How do I get to platform two?', 'Which way to track two?', 'Could you tell me how to get there?', 'Can you tell me the way to platform two?', 'Where do I go to get to track two?', 'Where’s platform two?', 'How do I get over there?', 'How do I get to the other platform?'],
+        ['how (?:do|can|should) i '+ways+' (?:there|over there|to '+platformTwo+'|to (?:the other|that) platform)',
+          '(?:what|which) way(?: (?:is it(?: to '+platformTwo+')?|do i go|to '+platformTwo+'))?',
+          '(?:'+request+' (?:tell|show) me|do you know) (?:the way to '+platformTwo+'|how to '+ways+' (?:there|over there|to '+platformTwo+')|where '+platformTwo+' is)',
+          'where (?:is '+platformTwo+'|do i go(?: to (?:get|go) to '+platformTwo+')?|should i go for '+platformTwo+')',
+          '(?:how|which way) (?:do|can) i (?:get|go) (?:across|to the other side)'],
+        {correct:['Which way do I go?', 'Can you show me how to walk there?', 'How can I get to track 2?'],
+          acceptable:['By what route can I get there?'],
+          error:['How I do get there?', 'How do I gets there?'],
+          unknown:['Where’s platform three?', 'How long does it take to get there?', 'I’ll go there now.']},
+        review('Узнать, по какому пути выйти к платформе два.', 'Вопрос о маршруте к новой платформе.', 'There указывает на вторую платформу в предыдущем обмене; Which way? достаточно.',
+          [error('how i do (?:get|go|walk) (?:there|to '+platformTwo+')','i do','В вопросе how do I вспомогательный do ставится перед I.','How do I get there?'),
+            error('how (?:do|can|should) i (?:gets|goes|walks) (?:there|to '+platformTwo+')',/\b(?:gets|goes|walks)\b/, 'После вспомогательного или модального глагола нужна начальная форма: get, go или walk.','How do I get there?')],
+          [style('By what route can I get there','How can I get there','By what route звучит официально. Для просьбы подсказать дорогу обычно достаточно How.')])),
+
+      turn('Go under the tracks. The stairs are on the left.', 'Пройдите под путями. Лестница слева.',
+        'Есть лифт? У меня тяжёлая сумка.', 'Is there an elevator? My bag is heavy.',
+        ['Is there an elevator? I’ve got a heavy bag.', 'Is there a lift? My bag’s heavy.', 'Do you have an elevator? This bag is heavy.', 'An elevator? I have a heavy bag.', 'I have a heavy bag. Is there a lift?', 'My suitcase is heavy. Where’s the elevator?', 'Is there an elevator nearby? I’m carrying a heavy bag.', 'This bag’s heavy. Elevator nearby?', 'Is there an elevator? I’m traveling with a heavy suitcase.'],
+        [elevator+'(?: because)? '+heavyBag, heavyBag+'(?: so)? '+elevator,
+          'is there (?:an elevator|a lift) (?:i can take|i can use) '+heavyBag,
+          '(?:can|could) i (?:use|take) (?:the|an) elevator '+heavyBag,
+          'is there (?:an elevator|a lift) for (?:someone|people) with (?:a heavy (?:bag|suitcase)|heavy luggage)'],
+        {correct:['Do you have an elevator? I have this heavy bag.', 'This suitcase is too heavy. Is there a lift nearby?', 'Is there a lift? I brought a heavy suitcase.'],
+          acceptable:['Is there an elevator? I am carrying a heavy piece of luggage.'],
+          error:['Is there elevator? My bag is heavy.', 'Is there a elevator? My bag is heavy.', 'Is there an elevator? My bag are heavy.'],
+          unknown:['Is there an elevator?', 'I have a heavy suitcase.', 'Is there an elevator? My suitcase is light.', 'Is there an escalator? My bag is heavy.']},
+        review('Попросить путь без лестницы и объяснить причину.', 'Лифт; тяжелая сумка или чемодан.', 'An elevator? возможно как первая часть; вес багажа нужно назвать отдельно.',
+          [error('is there elevator '+heavyBag,'elevator','Перед elevator в единственном числе нужен артикль an.','Is there an elevator? My bag is heavy.','missing-determiner'),
+            error('is there a elevator '+heavyBag,'a','Перед начальным гласным звуком в elevator употребляется an.','Is there an elevator? My bag is heavy.'),
+            error(elevator+' (?:this|my|the) (?:bag|suitcase) are (?:very |really )?heavy','are','У bag или suitcase в единственном числе нужно is.','Is there an elevator? My bag is heavy.')],
+          [style('heavy piece of luggage','heavy bag','Heavy piece of luggage точнее для формального описания багажа. В этой просьбе естественно heavy bag.')],
+          {beContractions:['bag','suitcase']})),
+
+      turn('Yes, just past the stairs. You’ve got five minutes.', 'Да, сразу за лестницей. У вас есть пять минут.',
+        'Нужно показать билет перед посадкой?', 'Do I need to show my ticket before I get on?',
+        ['Do I have to show my ticket before boarding?', 'Should I show my ticket before I get on the train?', 'Do I show my ticket before I board?', 'Do you check tickets before we get on?', 'Do they check the ticket before boarding?', 'Show my ticket before I get on?', 'Will anyone check my ticket before I board?', 'Should I show this before I get on?', 'Do I have to show this ticket before getting on the train?'],
+        ['(?:(?:do i (?:need|have) to|(?:should|must|do) i|will i (?:need|have) to) )?'+showTicket+' '+beforeBoarding,
+          '(?:do i (?:need|have) to|(?:should|do) i) show (?:it|this) '+beforeBoarding,
+          '(?:do (?:you|they)|will (?:you|they|anyone|someone)) check (?:(?:my|the|this) ticket|tickets) before (?:i |we |you )?(?:(?:get|get(?:ting)? on) the train|get(?:ting)? on|board(?:ing)?(?: the train)?)',
+          'before (?:i (?:get on(?: the train)?|board(?: the train)?)|boarding) (?:do i (?:need|have) to|(?:should|do) i) '+showTicket,
+          '(?:do i (?:need|have) to|should i) show (?:(?:my|the|this) ticket|this|it) to (?:you|somebody|someone) '+beforeBoarding],
+        {correct:['Will I have to show my ticket before boarding the train?', 'Do they check tickets before you get on?', 'Should I show my ticket to someone before I board?'],
+          acceptable:['Do I need to present my ticket before I board?'],
+          error:['Do I need show my ticket before I get on?', 'Do I need to show ticket before I get on?'],
+          unknown:['Do I have to show my ticket after I get on?', 'Do I need to buy another ticket?', 'Where can I show my ticket?']},
+        review('Уточнить, есть ли проверка до посадки.', 'Нужно ли предъявлять билет до входа в поезд.', 'This может указывать на уже выданный билет; Show my ticket before I get on? сохраняет действие и время.',
+          [error('do i (?:need|have) '+showTicket+' '+beforeBoarding,'show','После do I need перед глаголом употребляется to: need to show.','Do I need to show my ticket before I get on?'),
+            error('(?:do i (?:need|have) to|should i) show ticket '+beforeBoarding,'ticket','Перед ticket нужен определитель: show my ticket или show the ticket.','Do I need to show my ticket before I get on?','missing-determiner')],
+          [style('present my ticket','show my ticket','Present my ticket грамматично, но show my ticket обычнее в разговоре.')])),
+
+      turn('No, just keep it with you. They’ll check it on the train.', 'Нет, просто держите его при себе. Проверят в поезде.',
+        'Спасибо. Тогда я уже пойду.', 'Thanks. I’ll go now.',
+        ['Thanks, I’d better go.', 'Thank you. I’ll head over now.', 'I’ll go now, thanks.', 'Thanks. I should get going.', 'Thanks. I’m off, then.', 'Thanks. I’ll head down now.', 'Thank you. I’ll be on my way.', 'Thanks. I’m going now.', 'Thanks. I’d better get to the platform.'],
+        ['(?:then )?i (?:will (?:go|head over|head down|head out|leave|get going|be on my way)(?: now| then)?|am (?:off|going|leaving|heading over|heading down)(?: now| then)?|(?:should|had better) (?:go|get going|head over|head down|head out|get to the platform|go to the platform)(?: now| then)?)',
+          '(?:i )?(?:had better|better|should) (?:go|get going|head over|head down|head out)(?: now| then)?',
+          'i (?:will|should|had better) (?:go|head) (?:to the platform|down to the platform|over to the platform)(?: now| then)?',
+          'i (?:have got to|gotta) (?:go|get going)(?: now)?'],
+        {correct:['Then I’ll head over. Thank you.', 'Thanks, better get going now.', 'I’ll go down to the platform now, thanks.'],
+          acceptable:['Thank you. I shall take my leave now.'],
+          error:['Thanks. I would better go.', 'Thanks. I’ll goes now.'],
+          unknown:['Thank you.', 'Thanks, I’ll stay here.', 'Thanks. I’ll go tomorrow.']},
+        review('Завершить разговор и направиться к платформе.', 'Намерение уйти к поезду сейчас; благодарность задаёт естественную вежливость.', 'I’ll head over или Better get going уже означает, что пассажир теперь уходит.',
+          [error('i would better (?:go|get going|head over)(?: now)?','would','Устойчивое выражение had better сохраняет had; сокращение I’d better означает I had better.','Thanks. I’d better go.'),
+            error('i will goes(?: now| then)?','goes','После will нужна начальная форма go.','Thanks. I’ll go now.')],
+          [style('I shall take my leave now','I’ll go now','Take my leave и shall звучат слишком церемонно для короткого прощания у кассы.')]))
+    ],
+    ending:{en:'You’re welcome. Have a good trip!',ru:'Пожалуйста. Счастливого пути!'}
+  });
+})(typeof window!=='undefined'?window:globalThis);
+
+</script>
+  <script>
+(function(root){
+  'use strict';
+  const turn = root.A1BatchTurn;
+  const {ask,request} = root.A1BatchForms;
+  const error = (pattern, fragment, note, correction, code) => ({
+    pattern,
+    ...(fragment instanceof RegExp ? {fragmentPattern:fragment.source} : {fragment}),
+    note, correction, code
+  });
+  const style = (from, to, note) => ({from, to, note});
+  const box = '(?:it|this|this box|that box|the box|this one|that one|this heavy box)';
+  const second = '(?:the (?:second|2nd) floor|floor (?:two|2))';
+  const lobbyDoor = '(?:(?:the|our|this) (?:front |main |building )?door|the (?:front |main )?(?:entrance|entry) door|the door (?:to|of) (?:the|our) building)';
+  const elevator = 'the (?:elevator|lift)';
+  const left = '(?:(?:over )?(?:on|to) (?:your|the) left|on (?:your|the) left hand side)';
+  const mailboxes = '(?:(?:the |our )?(?:mail ?boxes|letter ?boxes)|they)';
+  const nearDoor = '(?:by|near|beside|next to|right by|right next to|just inside) '+lobbyDoor;
+  const groundFloorEntrance = '(?:(?:the |our )?(?:building|main|front) entrance|(?:the|our) entrance(?: to (?:the|our) building)?|'+lobbyDoor+')';
+  const positionByEntrance = '(?:right |just )?(?:by|near|beside|next to|inside) '+groundFloorEntrance;
+
+  root.DIALOGUES.push({
+    id:'a1-neighbor',topic:'new-neighbors',topicLabel:'Новые соседи',title:'Новый сосед',
+    speaker:'Лео, новый сосед',level:'A1',length:'long',checking:'construction',
+    context:'Ты Сэм. Ты возвращаешься домой и видишь у подъезда незнакомого человека с коробкой.',
+    tone:'Доброжелательный разговор двух соседей при первой встрече.',
+    authorSynopsis:'Сэм знакомится с Лео и помогает ему донести коробку. По дороге Лео узнает, где лифт и почтовые ящики.',
+    reviewFunctions:[
+      'Ответить на знакомство и назвать свое имя.',
+      'Назвать свой этаж и спросить, где живет Лео.',
+      'Предложить помощь с коробкой, которая уже у Лео.',
+      'Предложить нести тяжелую коробку вдвоем.',
+      'Указать на преграду у входа.',
+      'Предложить поставить коробку и взять дверь на себя.',
+      'Указать, с какой стороны лифт.',
+      'Уточнить, куда поставить коробку в квартире.',
+      'Сообщить, где почтовые ящики.',
+      'Предложить соседу обращаться за помощью.'
+    ],
+    turns:[
+      turn('Hi! I’m Leo. I just moved in.','Привет! Я Лео. Я только что сюда переехал.',
+        'Приятно познакомиться. Я Сэм.','Nice to meet you. I’m Sam.',
+        ['Hi, Leo. I’m Sam. Nice to meet you.','I’m Sam. Good to meet you.','Nice to meet you! Sam.','I’m Sam. Glad to meet you.','My name’s Sam. Nice to meet you.','Happy to meet you, Leo. I’m Sam.','Hey, Leo. Sam here. Good to meet you.','Hi! Sam. Nice to meet you.','Nice to meet you, Leo. I’m Sam.'],
+        [
+          '(?:hi|hey|hello)? ?(?:leo )?(?:it is )?(?:nice|good|great|lovely|glad|happy) to meet you(?: leo)? (?:i am |my name is |the name is )?sam',
+          '(?:(?:hi|hey|hello)(?: leo)? |and )?(?:i am |my name is |call me )?sam(?: here)? (?:it is )?(?:nice|good|great|lovely|glad|happy) to meet you(?: leo)?',
+          '(?:i am |my name is )?sam (?:glad|happy|pleased) to meet you(?: leo)?',
+          '(?:glad|happy) to meet you(?: leo)? (?:i am |my name is )?sam',
+          '(?:hi|hey|hello)(?: leo)? (?:i am |my name is )?sam'
+        ],
+        {correct:['Hello, Leo. Sam. Great to meet you.','Good to meet you, Leo. My name is Sam.', 'Hey, I’m Sam. Glad to meet you!','Hi Leo, I’m Sam.'],
+          acceptable:['I am Sam. Pleased to make your acquaintance.'],
+          error:['Nice to meet you. I Sam.','My name are Sam. Nice to meet you.','Nice to meet to you. I’m Sam.','Nice to meet you. I’m Joe.'],
+          unknown:['Nice to meet you.','Sam lives here.','Nice to meet you. I know Sam.']},
+        {intent:'Ответить на приветствие и представиться.',required:'Ученика зовут Сэм.',
+          ellipsis:'Sam после приветствия или реакции на знакомство представляет говорящего. Hi, Leo, I’m Sam выражает взаимное знакомство без отдельного Nice to meet you.',
+          beContractions:['name'],
+          styleAlternatives:[style('Pleased to make your acquaintance','Nice to meet you','Для знакомства у подъезда это церемонная фраза. Обычно говорят Nice to meet you.')],
+          errors:[
+            error('(nice|good) to meet you i sam','i sam','Перед именем в I am Sam нужен глагол am.','Nice to meet you. I’m Sam.'),
+            error('my name are sam (nice|good) to meet you','are','После My name нужна форма is.','My name is Sam. Nice to meet you.'),
+            error('(nice|good) to meet to you i am sam','meet to you','После meet перед you здесь предлог не нужен.','Nice to meet you. I’m Sam.'),
+            error('(nice|good) to meet you i am (?:joe|leo)',/(?:joe|leo)$/,'По заданию говорящего зовут Сэм. Лео — имя собеседника.','Nice to meet you. I’m Sam.','wrong-name')
+          ]}),
+
+      turn('Good to meet you, Sam. Are we on the same floor?','Приятно познакомиться, Сэм. Мы на одном этаже?',
+        'Я на втором этаже. А ты?','I’m on the second floor. How about you?',
+        ['Second floor. What about you?','I live on the second floor. And you?','I’m on floor two. What floor are you on?','Second floor for me. Where are you?','I’m on the second floor. Which floor are you on?','My place is on the second floor. And yours?','I’m on two. How about you?','I’m on the second floor. Where do you live?','I’m on the second floor. Are you?'],
+        [
+          '(?:(?:i am|i live|my (?:place|apartment) is) on |on )?'+second+'(?: for me)? (?:and you|and yours|how about you|what about you|what about yours)',
+          '(?:(?:(?:i am|i live|my (?:place|apartment) is) on |on )?'+second+'|(?:i am |i live )?on (?:two|2)) (?:what|which) floor (?:are you on|do you live on|is yours|is your (?:apartment|place) on)',
+          '(?:(?:(?:i am|i live|my (?:place|apartment) is) on |on )?'+second+'|(?:i am |i live )?on (?:two|2)) (?:where do you live|where is your (?:place|apartment)|where are you|are you there too|are you(?: too)?|are you on (?:that floor|the same floor|two|2)(?: too)?)',
+          '(?:the )?second floor for me (?:where do you live|where are you|are you there too)',
+          '(?:what|which) floor are you on i (?:am|live) on '+second,
+          '(?:i am |i live )?on (?:two|2) (?:and you|how about you|what about you)',
+          '(?:second|2nd)(?: floor)?(?: for me)? (?:you|and you|how about you|what about you)'
+        ],
+        {correct:['On the second floor. How about you?','My apartment’s on the second floor. Which floor is yours?','On two. Are you there too?'],
+          acceptable:['I reside on the second floor. How about you?'],
+          error:['I’m in the second floor. How about you?','I’m on second floor. How about you?','I’m on the third floor. How about you?','I live on the second floor. Where you live?'],
+          unknown:['I’m on the second floor.','And you?','I’m in apartment two. How about you?']},
+        {intent:'Сообщить свой этаж и спросить про этаж Лео.',
+          required:'Второй этаж и встречный вопрос.',ellipsis:'Second floor называет свой этаж, And you? возвращает тот же вопрос.',
+          beContractions:['place','apartment'],
+          styleAlternatives:[style('I reside on','I live on','I reside on звучит официально для соседского разговора. Обычно говорят I live on.')],
+          errors:[
+            error('i (?:am|live) (?:in|at) '+second+' (?:and you|how about you|what about you)',/\b(?:in|at)(?= )/,'Для этажа употребляется on: on the second floor.','I’m on the second floor. How about you?'),
+            error('i (?:am|live) on second floor (?:and you|how about you|what about you)','second floor','Перед порядковым числительным при названии этажа нужен the: on the second floor.','I’m on the second floor. How about you?','missing-determiner'),
+            error('i (?:am|live) on (?:the (?:first|third|fourth|1st|3rd|4th) floor|floor (?:one|three|four|1|3|4)) (?:and you|how about you|what about you)',/(?:the (?:first|third|fourth|1st|3rd|4th) floor|floor (?:one|three|four|1|3|4))/,'В задании говорится о втором этаже.','I’m on the second floor. How about you?','wrong-number'),
+            error('i (?:am|live) on '+second+' where you live','where you live','В прямом вопросе с live нужно do: Where do you live?','I’m on the second floor. Where do you live?')
+          ]}),
+
+      turn('Right above you, in 3B. There’s another box in the car, but this one’s the heavy one.','Прямо над тобой, в квартире 3B. В машине ещё одна коробка, но вот эта тяжёлая.',
+        'Тебе помочь с этой коробкой?','Want some help with this one?',
+        ['Can I help with this box?','Need a hand with this one?','Want me to help you with this box?','Can I give you a hand with this one?','Would you like some help with this box?','How about I help with this one?','Can I help you carry this one?','Let me help you with that box.','I can help with this one if you want.'],
+        [
+          `(?:${ask}|shall i|should i) help(?: you)? (?:with|carry|to carry|move|to move) ${box}`,
+          `(?:do you )?(?:want|need) (?:some |any |a little )?(?:help|a hand) (?:with|carrying|moving) ${box}`,
+          `(?:would you like|do you (?:want|need)) (?:some |any )?(?:help|a hand) with ${box}`,
+          `(?:would you like|(?:do you )?want) me to (?:help(?: you)? (?:with|carry|move)|help you to carry|carry|move) ${box}`,
+          `(?:${ask}|shall i) (?:give you a hand with|carry|take) ${box}(?: for you)?`,
+          `(?:let me|how about i|i can) help(?: you)? (?:with|carry|move) ${box}(?: if (?:you want|you like|you need it))?`,
+          `(?:help|a hand) with ${box}`,
+          `(?:${ask} (?:help(?: you)?|give you a hand)|(?:do you )?(?:want|need) (?:some |any )?(?:help|a hand))`
+        ],
+        {correct:['Could I help you move this one?','Do you need a hand with that box?','Would you like me to carry this box?','Need help?'],
+          acceptable:['May I assist you with this box?','Do you require help with this box?'],
+          error:['Can I helping you with this box?','Want me help you with this box?','Can I help you with this boxes?','Can I help with the other box in your car?'],
+          unknown:['Do you have help at the car?','Can you help me with this box?','Can I help with both boxes?']},
+        {intent:'Предложить собственную помощь с коробкой у подъезда.',required:'Помощь с той коробкой, которая сейчас у Лео.',
+          ellipsis:'Need help? отсылает к коробке у подъезда: Лео только что сказал, что она тяжёлая. This one также заменяет коробку.',
+          styleAlternatives:[
+            style('assist you with','help you with','Assist уместно в формальной ситуации. Здесь соседи скорее сказали бы help.'),
+            style('require help','need help','В бытовом предложении помощи need звучит проще, чем require.')
+          ],
+          errors:[
+            error(`(?:can|could) i helping(?: you)? with ${box}`,'helping','После can или could нужна исходная форма help.','Can I help you with this box?'),
+            error(`(?:do you )?want me help(?: you)? with ${box}`,'me help','После want me перед глаголом нужно to.','Want me to help with this box?'),
+            error('(?:can|could) i help(?: you)? with (this|that) boxes','boxes','This и that здесь указывают на одну коробку: this box.','Can I help with this box?'),
+            error('(?:can|could) i help(?: you)? with (?:the other|the second) box(?: in (?:the|your) car)?',/(?:other|second) box/,'По заданию помощь предлагают с коробкой перед вами. Вторая пока в машине.','Can I help with this box?','wrong-object')
+          ]}),
+
+      turn('Thanks. It’s full of books.','Спасибо. Она полна книг.',
+        'Давай понесём её вместе.','Let’s carry it together.',
+        ['We can carry it together.','How about we carry it together?','Why don’t we carry this one together?','Let’s both carry the box.','Let’s take it together.','How about carrying it together?','Let’s both take a side.','Between the two of us, we can carry it.','I’ll take one side and you take the other.'],
+        [
+          `(?:let us|we can|we could|we should|why do not we|how about we|(?:can|could|shall) we) (?:carry|take|move|lift) ${box} (?:together|between us|between the two of us)`,
+          `(?:let us|we can|we could|why do not we|how about we) both (?:carry|take|move|lift) ${box}(?: together)?`,
+          `how about (?:carrying|taking|moving|lifting) ${box} together`,
+          '(?:let us|we can|we could) (?:both|each) (?:take|grab) (?:one|a) (?:side|end)',
+          `(?:between the two of us|the two of us) we can (?:carry|move|take) ${box}`,
+          'i will (?:take|grab) one (?:side|end) and you (?:can )?(?:take|grab) the other(?: side| end)?',
+          `(?:you and i|the two of us) (?:can|could) (?:carry|take|move) ${box}(?: together)?`
+        ],
+        {correct:['Lets move the box together.','Shall we carry this together?','Why don’t we both lift it?'],
+          acceptable:['Let’s transport it together.','We should jointly carry the box.'],
+          error:['Let’s to carry it together.','Let’s carrying it together.','Let’s carry together it.','Let’s carry both boxes together.'],
+          unknown:['I’ll carry it by myself.','You can carry it.','Let’s carry it to the car.']},
+        {intent:'Предложить нести коробку вдвоём.',required:'Оба помогают нести эту коробку.',
+          ellipsis:'It и this отсылают к коробке с книгами. We each take a side передает совместное действие.',
+          allowLets:true,
+          styleAlternatives:[
+            style('transport','carry','Transport звучит формальнее, чем обычное carry для переноски коробки.'),
+            style('jointly carry the box','carry the box together','В таком разговоре together после carry the box обычнее, чем jointly.')
+          ],
+          errors:[
+            error(`let us to (?:carry|move|take) ${box} together`,'to','После Let’s глагол идет без to.','Let’s carry it together.'),
+            error(`let us (?:carrying|taking|moving) ${box} together`,'carrying','После Let’s нужна исходная форма глагола: carry.','Let’s carry it together.'),
+            error(`let us (?:carry|take|move) together ${box}`,'together','В этой фразе дополнение идет сразу после глагола: carry it together.','Let’s carry it together.'),
+            error('let us (?:carry|move|take) (?:both boxes|the two boxes) together','boxes','Соседи пока несут одну коробку. Вторая осталась в машине.','Let’s carry it together.','wrong-quantity')
+          ]}),
+
+      turn('Good idea. Can you take this side?','Хорошая идея. Возьмёшься с этой стороны?',
+        'Да. Подожди, входная дверь закрыта.','Sure. Wait, the front door’s closed.',
+        ['Yeah. Hold on, the front door is closed.','Of course. Oh, the door’s closed.','Hang on. The front door is shut.','The front door’s closed.','One second. The building door is shut.','Sure. Wait, the entrance door is closed.','Okay. Hold on, the front door isn’t open.','Oh, the front door is closed.','Sure. Hang on, the front door’s not open.'],
+        [
+          `(?:(?:wait|hold on|hang on|one (?:second|sec|minute)|oh|whoa) )?${lobbyDoor} is (?:closed|shut|not open)`,
+          `(?:(?:wait|hold on|hang on|one (?:second|sec|minute)|oh) )?${lobbyDoor} is all (?:closed|shut)(?: up)?`,
+          '(?:wait|hold on|hang on|oh) it is (?:closed|shut)',
+          '(?:wait|hold on|hang on|oh) the entrance is (?:closed|shut|not open)',
+          `look ${lobbyDoor} is (?:closed|shut)`,
+          `(?:we have a problem )?${lobbyDoor} is not open yet`
+        ],
+        {correct:['Hold on, the main door’s shut.','Oh, the door’s not open.','Yep. The main entrance door is closed.'],
+          acceptable:['Sure. Please wait a moment. The front door is closed.'],
+          error:['Sure. Wait, the front door are closed.','Yeah. Wait, front door is closed.','Wait, the front door is open.'],
+          unknown:['Sure.','Wait, my apartment door is closed.','Hold on, the front door is broken.']},
+        {intent:'Остановиться у закрытой входной двери.',required:'Дверь подъезда закрыта.',
+          ellipsis:'Состояние двери передает причину остановки. Отдельное подтверждение и Wait можно опустить.',
+          beContractions:['door','entrance'],
+          styleAlternatives:[
+            style('Please wait a moment','Hold on','Короткое Hold on звучит естественнее между соседями, которые вместе несут коробку.')
+          ],
+          errors:[
+            error(`(?:wait |hold on )?${lobbyDoor} are (?:closed|shut)`,'are','Door в единственном числе сочетается с is.','Wait, the front door is closed.'),
+            error('(?:wait |hold on )?(?:front|main|entrance) door is (?:closed|shut)',/(?:front|main|entrance) door/,'О конкретной входной двери говорят the front door.','Wait, the front door is closed.','missing-determiner'),
+            error(`(?:wait |hold on )?${lobbyDoor} is (?:wide )?open`,'open','В задании дверь закрыта. Open означает «открыта».','Wait, the front door is closed.','opposite-intent')
+          ]}),
+
+      turn('I’ve got my key, but my hands are full.','Ключ у меня, но руки заняты.',
+        'Давай поставим коробку. Я открою дверь.','Let’s put the box down. I’ll open the door.',
+        ['Let’s set it down. I’ll get the door.','We can put it down. I’ll open up.','Put it down for a second. I can get the door.','How about we set this down? I’ll open the door.','Let’s put it down and I’ll get the door.','I’ll open the door. Let’s set this down first.','Let’s put this box on the ground. I’ll get the door.','Set it down with me and I’ll open the door.','Let’s put the box down. I’ll unlock the door.'],
+        [
+          `(?:let us |we can |we could |how about we |why do not we )?(?:put|set) (?:${box} (?:down|on the ground)|down (?:this box|the box))\\b(?: with me| first| for (?:a|one) (?:second|minute|sec))?(?: and| then)? i (?:will|can) (?:open|unlock|get) ${lobbyDoor}`,
+          `(?:let us |we can |we could |how about we )?(?:put|set) ${box} down(?: (?:first|for a second))?(?: and| then)? i (?:will|can) (?:open up|get it|open it|unlock it)`,
+          `i (?:will|can) (?:open|unlock|get) ${lobbyDoor} (?:but )?(?:let us|we can) (?:put|set) ${box} down first`,
+          `(?:let us|we can) (?:put|set) ${box} down(?: and| then)? i (?:will|can) (?:open|unlock|get) ${lobbyDoor} (?:with my key|for (?:us|you))`,
+          `how about (?:putting|setting) ${box} down i (?:will|can) (?:get|open|unlock) ${lobbyDoor}`,
+          `i (?:will|can) (?:open|unlock|get) ${lobbyDoor} (?:once|as soon as|after) we (?:put|set) ${box} down`
+        ],
+        {correct:['Lets set the box down. I’ll open the front door for us.','Let’s put down this box. I’ll get the front door.','How about setting it down? I can open the door.'],
+          acceptable:['Let’s place the box on the ground. I’ll open the door.'],
+          error:['Let’s put down it. I’ll open the door.','Let’s to put it down. I’ll open the door.','Let’s put it down. I’ll opens the door.'],
+          unknown:['I’ll open the door.','Let’s put the box down.','Put it down and open the door.','Let’s put it down. You open the door.']},
+        {intent:'Освободить руки и взять на себя открывание двери.',required:'Коробку ставят, дверь открывает ученик.',
+          ellipsis:'It перед put down — коробка. В open up или get the door ясно, о какой двери идёт речь.',
+          allowLets:true,
+          styleAlternatives:[style('place the box on the ground','put the box down','В совместной бытовой просьбе естественнее короткое put the box down.')],
+          errors:[
+            error(`(?:let us )?put down it(?: and)? i (?:will|can) (?:open|get) ${lobbyDoor}`,'put down it','Местоимение it ставится между put и down: put it down.','Let’s put it down. I’ll open the door.'),
+            error(`let us to (?:put|set) ${box} down(?: and)? i (?:will|can) (?:open|get) ${lobbyDoor}`,'to','После Let’s перед put или set не нужно to.','Let’s put it down. I’ll open the door.'),
+            error(`(?:let us )?(?:put|set) ${box} down(?: and)? i will opens ${lobbyDoor}`,'opens','После will нужна форма open без -s.','Let’s put it down. I’ll open the door.')
+          ]}),
+
+      turn('Thanks. Which way?','Спасибо. Куда теперь?',
+        'Лифт слева.','The elevator is on the left.',
+        ['The elevator’s on your left.','The lift is to the left.','The elevator is over on the left.','There’s an elevator on the left.','On the left, by the elevator.','To the left. We can take the elevator.','This way. The elevator’s on the left.','The elevator is just to your left.','We can take the elevator on the left.'],
+        [
+          `(?:(?:this way|right here|look|come on) )?(?:the )?(?:elevator|lift) is (?:just |right )?${left}`,
+          `there is (?:an elevator|a lift) (?:just |right )?${left}`,
+          `${left} (?:by|to|toward) (?:the )?(?:elevator|lift)`,
+          `${left} (?:we can|we will|let us) take (?:the )?(?:elevator|lift)`,
+          `(?:we can|we will|let us) take ${elevator} (?:just |right )?${left}`,
+          `${left} ${elevator} is (?:right )?there`,
+          `(?:it is )?${left}`
+        ],
+        {correct:['The lift’s on your left.','Over on the left.','There’s a lift right on the left.'],
+          acceptable:['The elevator is situated on the left.'],
+          error:['The elevator are on the left.','The elevator is at the left.','The elevator is on the right.'],
+          unknown:['Where’s the elevator?','We’ll take the stairs on the left.','The elevator isn’t on the left.']},
+        {intent:'Показать, что лифт слева.',required:'Двигаться влево к лифту.',
+          ellipsis:'On the left в ответ на Which way? дает нужное направление. Лифт — ориентир для движения, а не новый вопрос.',
+          stage:'Ты открываешь дверь своим ключом. Вы снова берётесь за коробку и заходите в подъезд.',
+          beContractions:['elevator','lift'],
+          styleAlternatives:[style('is situated','is','Situated звучит как указатель или формальное описание. В разговоре достаточно is.')],
+          errors:[
+            error(`${elevator} are ${left}`,'are','С одним лифтом нужна форма is.','The elevator is on the left.'),
+            error(`${elevator} is at (?:the|your) left`,'at','Для этого указания направления естественно on the left или to your left.','The elevator is on the left.'),
+            error(`${elevator} is (?:on|to) (?:the|your) right`,'right','По заданию лифт слева. Right означает «справа».','The elevator is on the left.','wrong-direction')
+          ]}),
+
+      turn('Here’s my place. The door’s open.','Вот моя квартира. Дверь открыта.',
+        'Куда поставить коробку?','Where should we put the box?',
+        ['Where do you want it?','Where does this go?','Where can we set this down?','Where should I put this?','Where do you want us to put the box?','Where would you like the box?','Where do we put it?','Where should this go?','Where to?'],
+        [
+          `where (?:do|can|should|could) (?:i|we) (?:put|set|leave|place) ${box}(?: down)?`,
+          `where (?:do|would) you (?:want|like) ${box}(?: put| set| to go)?`,
+          `where (?:do|would) you (?:want|like) (?:me|us) to (?:put|set|place|leave) ${box}(?: down)?`,
+          `where (?:does ${box}|should ${box}) go`,
+          `where (?:do|can|should|could) (?:i|we) put down (?:the|this) box`,
+          'where to(?: now)?',
+          'where(?: would you like it to go| shall (?:i|we) put it)?'
+        ],
+        {correct:['Where would you like us to set it down?','Where do you want this one to go?','Where should we leave it?'],
+          acceptable:['Where would you prefer to have the box placed?'],
+          error:['Where we should put the box?','Where do we puts the box?','Where should we put down it?','Where should I put box?'],
+          unknown:['Can I put it down here?','Which box do you want?','Where did you put it?']},
+        {intent:'Спросить у хозяина, куда поставить то, что вы несёте.',
+          required:'Нужное место для коробки.',ellipsis:'Where to? у открытой двери задает вопрос, куда нести коробку дальше. This и it ссылаются на коробку.',
+          stage:'Вы поднимаетесь на лифте на третий этаж. Лео ведёт тебя по коридору и открывает свою дверь.',
+          styleAlternatives:[style('would you prefer to have the box placed','do you want the box','В бытовом разговоре короткое Where do you want the box? естественнее формального пассива.')],
+          errors:[
+            error(`where (?:i|we) should (?:put|set|place|leave) ${box}`,'we should','В прямом вопросе should ставится перед подлежащим: Where should we…?','Where should we put the box?'),
+            error(`where (?:do|should|can) (?:i|we) puts ${box}`,'puts','После do, should или can нужна форма put.','Where should we put the box?'),
+            error('where (?:do|should|can) (?:i|we) put down it','put down it','Местоимение it ставится между put и down.','Where should we put it down?'),
+            error('where (?:do|should|can) (?:i|we) put box','box','У box в единственном числе здесь нужен определитель: the box или this box.','Where should I put the box?','missing-determiner')
+          ]}),
+
+      turn('By the window, please. Thanks! Oh, where do I get my mail?','У окна, пожалуйста. Спасибо! А где мне забирать почту?',
+        'Почтовые ящики у входа в подъезд.','The mailboxes are by the building entrance.',
+        ['Downstairs, by the door.','They’re by the entrance downstairs.','There are mailboxes next to the front door downstairs.','They’re just inside the building entrance.','Your mailbox is right next to the door downstairs.','The mailboxes are beside the building entrance.','Just inside the main entrance.','Look by the door downstairs. The mailboxes are there.','By the door we came in through.'],
+        [
+          `(?:(?:${mailboxes} are|(?:there are|you will find|you can find) (?:the )?(?:mail ?boxes|letter ?boxes)) )?${nearDoor}`,
+          '(?:(?:the mail ?boxes|they) are )?(?:just )?(?:by|near|next to|beside|inside) (?:the|our) (?:building |main |front )?entrance',
+          `(?:(?:your|the) (?:mail ?box|letter ?box) is|there is a (?:mail ?box|letter ?box)) ${nearDoor}`,
+          `(?:look|check) ${nearDoor} (?:the mail ?boxes are there|they are there|your mail ?box is there)`,
+          '(?:(?:the mail ?boxes|they) are )?(?:right )?(?:by|next to|beside|near) the door we (?:came|went) in(?: through)?',
+          `(?:you can get (?:it|your mail)|pick up your mail) ${nearDoor}`,
+          `(?:(?:they are|the mail ?boxes are) )?${nearDoor} inside`,
+          `(?:(?:${mailboxes} are|your mail ?box is|there (?:are mail ?boxes|is a mail ?box)|you (?:will|can) find (?:them|your mail ?box|the mail ?boxes)|look) )?(?:downstairs )?${positionByEntrance}(?: downstairs)?(?: the mail ?boxes are there| they are there)?`,
+          '(?:(?:they are|the mail ?boxes are|your mail ?box is) )?downstairs (?:right |just )?(?:by|near|beside|next to|inside) the door',
+          '(?:(?:your|the) mail ?box is )?(?:right |just )?(?:by|near|beside|next to|inside) the door downstairs'
+        ],
+        {correct:['The letterboxes are near the front door.','Just inside the main entrance.','They’re right next to the main entrance door.', 'You’ll find them downstairs next to the front door.'],
+          acceptable:['The mailboxes are adjacent to the front door.'],
+          error:['The mailboxes is next to the front door.','The mailboxes are next the front door.','The mailboxes are next to front door.','The mailboxes are by the back door.'],
+          unknown:['They’re by my apartment door.','There are mailboxes.','The mailboxes are upstairs.']},
+        {intent:'Сказать, где забирать почту дома.',required:'Почтовые ящики находятся у общей входной двери.',
+          ellipsis:'Downstairs, by the door отвечает на вопрос о месте. They указывает на ящики, даже если Лео сказал mail.',
+          styleAlternatives:[style('adjacent to','next to','Adjacent to звучит официально для устного ориентира. Обычная фраза — next to.')],
+          errors:[
+            error(`${mailboxes} is ${nearDoor}`,'is','С mailboxes или they нужна форма are.','The mailboxes are next to the front door.'),
+            error(`${mailboxes} are next ${lobbyDoor}`,'next','В значении «рядом с» используется next to.','The mailboxes are next to the front door.'),
+            error(`${mailboxes} are (?:by|near|beside|next to) front door`,'front door','Нужен определитель для конкретной входной двери: the front door.','The mailboxes are next to the front door.','missing-determiner'),
+            error(`${mailboxes} are (?:by|near|beside|next to) the back door`,'back door','По заданию ящики у входной двери. Здесь back door означает дверь с задней стороны здания.','The mailboxes are next to the front door.','wrong-object')
+          ]}),
+
+      turn('Good to know! I think I’m done for now.','Буду знать! Думаю, пока всё.',
+        'Заходи, если что-нибудь понадобится.','Come by if you need anything.',
+        ['Stop by if you need anything.','If you need anything, come by.','Come knock if you need help.','Just drop by if you need anything.','Feel free to come by if you need anything.','If you need help, you can knock on my door.','You can always stop by if you need something.','Come over if you need anything.','If there’s anything you need, just come by.'],
+        [
+          '(?:(?:feel free to|you can(?: always)?|you are welcome to) )?(?:just )?(?:come (?:by|(?:on )?over|down|to my place)|(?:drop|stop|swing) by|(?:come and |come )?knock(?: on my door)?) (?:if|whenever) you (?:need|want) (?:anything|something|(?:any |some )?help|a hand)(?: at all)?',
+          '(?:if|whenever) you (?:need|want) (?:anything|something|(?:any |some )?help|a hand)(?: at all)? (?:(?:feel free to|you can(?: always)?|you are welcome to) )?(?:just )?(?:come (?:by|(?:on )?over|down|to my place)|(?:drop|stop|swing) by|(?:come and |come )?knock(?: on my door)?)',
+          'if there is anything you need (?:just )?(?:come (?:by|(?:on )?over|down)|(?:drop|stop|swing) by|knock on my door)',
+          '(?:come (?:by|(?:on )?over|down)|(?:stop|drop) by) if there is anything you need',
+          '(?:do not hesitate to) (?:come by|stop by|knock on my door) if you need (?:anything|something|help)',
+          '(?:need|want) (?:anything|something|help|a hand) (?:just )?(?:come (?:by|(?:on )?over|down)|(?:drop|stop|swing) by|knock on my door)'
+        ],
+        {correct:['If you need a hand, just stop by.','You’re welcome to drop by whenever you need help.','Need anything? Knock on my door.'],
+          acceptable:['Come by should you need anything.'],
+          error:['Come by if you needs anything.','Come by if you to need anything.','Come by if you don’t need anything.','You can to stop by if you need anything.'],
+          unknown:['See you tomorrow.','Come by for dinner.','Call me if you need anything.']},
+        {intent:'Пригласить соседа зайти за помощью при необходимости.',
+          required:'Зайти к ученику, если что-то понадобится.',ellipsis:'Come down означает к соседу этажом ниже. Местоимение my необязательно, если речь о квартире говорящего.',
+          styleAlternatives:[style('should you need anything','if you need anything','Инверсия should you need звучит официально. В соседском разговоре проще if you need anything.')],
+          errors:[
+            error('(?:come (?:by|over)|stop by|drop by) if you needs (?:anything|something|help)','needs','После you употребляется need без -s.','Come by if you need anything.'),
+            error('(?:come (?:by|over)|stop by|drop by) if you to need (?:anything|something|help)','to need','В условии с if перед need не нужно to.','Come by if you need anything.'),
+            error('(?:come (?:by|over)|stop by|drop by) if you do not need (?:anything|help)','do not','В приглашении речь о случае, когда помощь понадобится.','Come by if you need anything.','opposite-intent'),
+            error('you can to (?:come by|stop by|drop by) if you need (?:anything|something|help)','to','После can употребляется глагол без to.','You can stop by if you need anything.')
+          ]})
+    ],
+    ending:{en:'I will. Thanks again, Sam. See you around!',ru:'Обязательно. Ещё раз спасибо, Сэм. Увидимся!'}
+  });
+
+  const assistant = '(?:a new (?:office )?assistant|the (?:office )?assistant who (?:just started|started today|has just started)|the new (?:office )?assistant|your new (?:office )?assistant)';
+  const chair = '(?:(?:the|my|this|that) (?:desk |office )?chair|it)';
+  const printMachine = '(?:it|(?:the|this) (?:printer|copier|copy machine|machine))';
+  const copies = '(?:the (?:six )?(?:copies|printouts)|them|these(?: copies| pages)?|those(?: copies| pages)?)';
+  const meetingRoom = '(?:the|our|this|that|my) (?:team |ten o clock |10 o clock )?meeting';
+
+  root.DIALOGUES.push({
+    id:'a1-office',topic:'first-day-at-work',topicLabel:'Первый день на работе',title:'Первое утро в офисе',
+    speaker:'Майя, коллега',level:'A1',length:'long',checking:'construction',
+    context:'У тебя первый рабочий день в небольшом офисе. Ты приходишь утром с сумкой. У входа к тебе подходит сотрудница.',
+    tone:'Простой доброжелательный разговор с коллегой, которая помогает освоиться.',
+    authorSynopsis:'Майя показывает рабочее место. Ученик возвращает стул из переговорной, а затем сам готовит копии к первому совещанию.',
+    reviewFunctions:[
+      'Назвать свою роль, чтобы коллега могла помочь.',
+      'Найти своё рабочее место.',
+      'Сообщить, что на рабочем месте нет стула.',
+      'Предложить самостоятельно забрать свой стул.',
+      'Уточнить, что потребуется на первом совещании.',
+      'Выяснить число копий страницы.',
+      'Попросить показать работу копира.',
+      'Сообщить, что аппарат не отреагировал, и проверить питание.',
+      'Подтвердить, что аппарат работает, и взять на себя доставку копий.',
+      'Узнать комнату совещания.'
+    ],
+    turns:[
+      turn('Hi! Can I help you?','Здравствуйте! Вам помочь?',
+        'Привет! Я новый ассистент.','Hi! I’m the new assistant.',
+        ['Hi there. I’m your new assistant.','Hello, I’m the new office assistant.','I’m the new assistant here.','Hi! I just started as the office assistant.','I’m starting here today as the new assistant.','Hi, I’m here to start my new job as an assistant.','Hello, I’m new here. I’m an assistant.','Hi. The new assistant. That’s me.','Hey, I’m new. I’m your new office assistant.'],
+        [
+          `(?:(?:hi|hey|hello)(?: there)? )?(?:i am |i am here as |i am working here as )?${assistant}(?: here)?`,
+          '(?:(?:hi|hey|hello)(?: there)? )?i (?:am (?:starting|working)|start|just started) (?:here )?(?:today )?as (?:the |your )?(?:new )?(?:office )?assistant(?: here| today)?',
+          '(?:(?:hi|hello|hey) )?i am here to start (?:work|my (?:new )?job) as (?:an|the|your) (?:office )?assistant',
+          '(?:(?:hi|hello|hey) )?i am new(?: here)? i am (?:an|the|your) (?:new )?(?:office )?assistant',
+          '(?:(?:hi|hello|hey) )?(?:i am|i work) (?:as )?an (?:office )?assistant i (?:just started|am new)(?: here)?',
+          '(?:(?:hi|hello|hey) )?the new (?:office )?assistant that is me'
+        ],
+        {correct:['Hey there. I’m the new office assistant here.','Hi, I’m starting as the assistant today.','Hello! The new assistant.'],
+          acceptable:['Greetings. I’m the new assistant.'],
+          error:['Hi. I’m new assistant.','Hello, I’m the new assistent.','I are the new assistant.','Hi, I’m the new manager.'],
+          unknown:['Hi, I’m new here.','Hi, I’m looking for the new assistant.','Hi, I’m here for an interview.']},
+        {intent:'Представиться коллеге по рабочей роли.',required:'Ученика приняли на работу ассистентом.',
+          ellipsis:'The new assistant после приветствия позволяет представиться, когда сотрудница пытается понять, кто пришел.',
+          styleAlternatives:[style('Greetings','Hi','Greetings звучит церемонно при обычном знакомстве с коллегой. Hi достаточно.')],
+          errors:[
+            error('(?:(?:hi|hello|hey) )?i am new (?:office )?assistant',/new (?:office )?assistant/,'В этой фразе перед единственным assistant нужен определитель: the new assistant.','I’m the new assistant.','missing-determiner'),
+            error('(?:(?:hi|hello|hey) )?i am (?:the|your) new assistent','assistent','В слове assistant пишется -ant.','I’m the new assistant.','spelling'),
+            error(`(?:(?:hi|hello|hey) )?i are ${assistant}`,'are','С I нужна форма am.','I’m the new assistant.'),
+            error('(?:(?:hi|hello|hey) )?i am the new (?:office )?manager','manager','Герой — новый ассистент. Manager означает «руководитель».','I’m the new assistant.','wrong-role')
+          ]}),
+
+      turn('Welcome! I’m Maya. Come on in.','Добро пожаловать! Я Майя. Заходи.',
+        'А где моё рабочее место?','Where’s my desk?',
+        ['Where do I sit?','Where will I be sitting?','Which desk is mine?','Can you show me my desk?','Where should I sit?','What desk am I at?','Where am I sitting?','Can you show me where I’ll be working?','Where’s my spot?'],
+        [
+          'where is (?:my (?:new )?(?:desk|seat|spot|workstation|work space|workspace)|the desk i (?:will|am going to) use)',
+          'where (?:do i|should i|can i|will i|am i going to) (?:sit|work)(?: today| here)?',
+          'where (?:am i|will i be|am i going to be) (?:sitting|working)(?: today| here)?',
+          '(?:what|which) (?:desk|seat|spot) (?:is mine|(?:am i|will i be) at|(?:do i|should i|will i) (?:use|sit at))',
+          'which one is (?:mine|my (?:desk|seat|spot))',
+          `(?:${request}|will you) (?:show me|tell me) (?:which (?:desk|seat|spot) is mine|where my (?:desk|seat|spot) is|where (?:i (?:sit|work|should sit|should work|will be sitting|will be working)|to (?:sit|work)))`,
+          `(?:${request}|will you) show me (?:my (?:new )?(?:desk|seat|spot|workstation)|to my (?:new )?(?:desk|seat|spot|workstation)|the desk i will use)`,
+          'what is (?:my desk|my spot) here'
+        ],
+        {correct:['Can you tell me where my desk is?','Which desk should I use?','Where am I going to sit?'],
+          acceptable:['Where is my assigned workstation?'],
+          error:['Where my desk is?','Where are my desk?','Where I should sit?','Where do I sits?'],
+          unknown:['Where’s your desk?','Is this my desk?','What time should I be at my desk?']},
+        {intent:'Найти своё рабочее место.',required:'Вопрос, где будет работать или сидеть сам ученик.',
+          ellipsis:'Where do I sit? уместно в первый день в офисе. Вопрос о месте работы подразумевает рабочий стол.',
+          beContractions:['one'],
+          styleAlternatives:[style('my assigned workstation','my desk','Assigned workstation подходит для официального распределения рабочих мест. Между коллегами проще my desk.')],
+          errors:[
+            error('where my (?:desk|seat|spot) is',/my (?:desk|seat|spot) is/,'В прямом вопросе is ставится перед подлежащим: Where is my desk?','Where’s my desk?'),
+            error('where are my (?:desk|seat|spot)','are','С одним столом или местом употребляется is.','Where’s my desk?'),
+            error('where i (?:should|can|will) (?:sit|work)',/i (?:should|can|will)/,'В прямом вопросе здесь вспомогательный глагол ставится перед I: Where should I sit?','Where should I sit?'),
+            error('where (?:do|should|can|will) i (?:sits|works)',/(?:sits|works)/,'Здесь нужна исходная форма глагола без -s.','Where do I sit?')
+          ]}),
+
+      turn('See that desk? It’s yours. There’s a hook under it for your bag.','Видишь тот стол? Он твой. Под ним крючок для сумки.',
+        'Здесь нет стула.','There’s no chair here.',
+        ['No chair here.','I don’t have a chair.','There isn’t a chair here.','I don’t see a chair.','There’s no chair at my desk.','I’m missing a chair.','My desk doesn’t have a chair.','There’s nowhere to sit here.','I don’t have anywhere to sit.'],
+        [
+          '(?:oh |but |wait )?(?:there is no (?:desk |office )?chair|there are no (?:desk |office )?chairs|no (?:desk |office )?chairs?)(?: here| at (?:my|this|the) desk| by (?:my|this|the) desk)?',
+          '(?:oh |but )?there (?:is not a (?:desk |office )?chair|are not any (?:desk |office )?chairs)(?: here| at (?:my|this|the) desk)?',
+          '(?:oh |but )?(?:i )?(?:do not have|have not got|do not see|cannot see|cannot find) (?:a (?:desk |office )?chair|any (?:desk |office )?chairs)(?: here| at (?:my|this|the) desk)?',
+          '(?:i am missing|my (?:new )?desk is missing) (?:a|its|my) (?:desk |office )?chair',
+          '(?:my|this|the) desk (?:does not have a (?:desk |office )?chair|has no (?:desk |office )?chair|is (?:without|missing) a chair)',
+          '(?:there is nowhere|i do not have anywhere) to sit(?: here| at my desk)?',
+          '(?:i am|my desk is) without a (?:desk |office )?chair'
+        ],
+        {correct:['There aren’t any chairs here.','Can’t see a chair.','There’s no office chair by the desk.'],
+          acceptable:[],
+          error:['There are no chair here.','There’s no a chair here.','I don’t have chair.','There’s a chair here.'],
+          unknown:['There’s no desk here.','The chair is too low.','Can I get a chair?']},
+        {intent:'Сообщить, что к столу не поставили стул.',required:'Нет стула на новом рабочем месте.',
+          ellipsis:'No chair here достаточно с видимым столом. Здесь I don’t see a chair означает, что стула у рабочего места нет.',
+          errors:[
+            error('there are no (?:desk |office )?chair(?: here)?','are','При единственном chair нужно is: There is no chair. С chairs можно are.','There’s no chair here.'),
+            error('there is no a (?:desk |office )?chair(?: here)?','no a','No и a здесь не употребляются вместе. Возможны no chair и not a chair.','There’s no chair here.'),
+            error('i do not have (?:desk |office )?chair(?: here)?','chair','Перед единственным chair здесь нужен определитель: a chair.','I don’t have a chair.','missing-determiner'),
+            error('there is (?:a|one) (?:desk |office )?chair here','a chair','Этот ответ сообщает, что стул есть. По заданию стула нет.','There’s no chair here.','opposite-intent')
+          ]}),
+
+      turn('Oh, we needed an extra chair in the kitchen. It’s still there.','Ой, на кухне нужен был ещё один стул. Он до сих пор там.',
+        'Можно я схожу за ним?','Can I go get it?',
+        ['Can I get it?','Can I go and get the chair?','Is it okay if I go get it?','Could I go grab it?','Can I pick up my chair?','Want me to get it?','Should I go get the chair?','Can I bring it back myself?','I can go get it, if that’s okay.'],
+        [
+          `(?:${ask}|should i|shall i|is it (?:okay|ok|all right) if i|(?:do you |would you )?mind if i) (?:(?:go|go and|go to) )?(?:get|grab|pick up|bring back|fetch) ${chair}(?: myself| from there| from the kitchen)?`,
+          `(?:${ask}|should i|shall i|(?:do you |would you )?mind if i) (?:go |go and )?bring ${chair} back(?: myself| here)?`,
+          `(?:do you )?want me to (?:(?:go|go and) )?(?:get|grab|fetch|pick up) ${chair}(?: myself)?`,
+          `i can (?:(?:go|go and) )?(?:get|grab|pick up|fetch) ${chair}(?: myself)?(?: if (?:that is|it is) (?:okay|ok)| if you (?:want|like))`,
+          `would (?:it be (?:okay|ok|all right)|you mind) if i (?:went to|go and|go) (?:get|grab|fetch) ${chair}`,
+          `(?:${ask}|should i) go (?:for|after) (?:my|the) (?:desk |office )?chair`
+        ],
+        {correct:['Can I go and pick up my chair?','May I fetch it from the kitchen?','Would it be okay if I went to get the chair?'],
+          acceptable:[],
+          error:['Can I to go get it?','Can I go gets it?','Can I go and take chair?'],
+          unknown:['Can you go get it?','Can I go to the meeting room?','Can I get a new chair?']},
+        {intent:'Предложить самому пойти за стулом.',required:'Ученик просит разрешения или предлагает принести именно этот стул.',
+          ellipsis:'It означает стул, а отдельное упоминание переговорной не нужно.',
+          errors:[
+            error(`(?:can|could|may) i to (?:go |go and )?(?:get|grab|fetch) ${chair}`,'to','После can, could, may употребляется глагол без to.','Can I go get it?'),
+            error(`(?:can|could|may) i (?:go |go and )?(?:gets|grabs) ${chair}`,'gets','Здесь нужна форма get без -s: Can I go get it?','Can I go get it?'),
+            error('(?:can|could|may) i (?:go |go and )?(?:get|take|grab) chair','chair','Перед единственным chair здесь нужен определитель: the chair.','Can I go and get the chair?','missing-determiner')
+          ]}),
+
+      turn('All set? There’s a team meeting at ten.','Устроился? В десять у нас совещание.',
+        'Мне нужно что-нибудь принести?','Do I need to bring anything?',
+        ['Should I bring anything?','Do I have to bring something?','Is there anything I should bring?','Anything I need to bring?','What should I bring, if anything?','Want me to bring anything?','Do you need me to bring anything?','Am I supposed to bring anything?','Do I need to take anything with me?'],
+        [
+          '(?:do i (?:need|have) to|should i|am i supposed to|do you (?:want|need) me to|(?:do you )?want me to) (?:bring|take) (?:anything|something)(?: (?:with me|to (?:it|the meeting|the team meeting)))?',
+          '(?:is there )?(?:anything|something) (?:i (?:should|can|could|need to|have to)|you (?:want|need) me to) (?:bring|take)(?: with me| to the meeting)?',
+          '(?:what|what else) (?:should i|do i (?:need|have) to|do you (?:want|need) me to) (?:bring|take)(?: with me| to the meeting)?(?: if anything)?',
+          '(?:anything|something) to (?:bring|take)(?: with me| to the meeting)?',
+          '(?:should i|do i need to) have (?:anything|something) (?:with me|for the meeting)',
+          'do you (?:want|need) anything (?:from me )?(?:at|for) the meeting'
+        ],
+        {correct:['Is there something I have to bring to the meeting?','Should I bring something to it?','What do you need me to bring?'],
+          acceptable:['Am I required to bring anything?'],
+          error:['Do I need bring anything?','Should I to bring anything?','Do I needs to bring anything?','Do I need to bring nothing?'],
+          unknown:['Can I bring a friend?','Should I go to the meeting?','What should I buy?']},
+        {intent:'Уточнить, что требуется принести с собой на совещание.',required:'Вопрос о том, нужно ли принести что-либо.',
+          ellipsis:'Anything I need to bring? можно сказать без Is there. Совещание уже названо.',
+          stage:'Майя кивает и показывает, где кухня. Ты забираешь стул и вешаешь сумку на крючок. Майя подходит к твоему столу с листом бумаги.',
+          styleAlternatives:[style('am i required to','do i need to','Required звучит как вопрос об официальном правиле. Коллеге естественнее задать простой вопрос с need.')],
+          errors:[
+            error('do i need (?:bring|take) (?:anything|something)(?: with me)?','need','После need перед другим глаголом употребляется to: need to bring.','Do I need to bring anything?'),
+            error('should i to (?:bring|take) (?:anything|something)(?: with me)?','to','После should употребляется глагол без to.','Should I bring anything?'),
+            error('do i needs to (?:bring|take) (?:anything|something)(?: with me)?','needs','После do перед to нужна форма need без -s.','Do I need to bring anything?'),
+            error('do i need to bring nothing','nothing','В задании спрашивают, нужно ли что-то принести. Nothing меняет вопрос на «нужно ли ничего не приносить».','Do I need to bring anything?','opposite-intent')
+          ]}),
+
+      turn('Yes. Can you copy this page for me?','Да. Сделаешь для меня копии этой страницы?',
+        'Сколько копий нужно?','How many copies do we need?',
+        ['How many?','How many copies?','How many should I make?','How many copies do you need?','How many do we need?','How many of these should I make?','How many copies would you like?','How many copies should we make?','How many copies do you want me to make?'],
+        [
+          'how many(?: (?:copies|printouts))?',
+          'how many(?: (?:copies|printouts)| of (?:these|them|this page))? (?:do (?:you|we) (?:need|want)|would you like)(?: (?:me|us) to (?:make|print|bring))?',
+          'how many(?: (?:copies|printouts)| of (?:these|them|this page))? (?:should|do) (?:i|we) (?:make|print|bring|copy)',
+          'how many(?: (?:copies|printouts))? (?:do (?:i|we) (?:have|need) to|am i supposed to) (?:make|print|bring)',
+          'how many (?:copies|printouts) (?:are (?:needed|required)|are you looking for|do you think we need)',
+          'how many (?:copies|printouts) of (?:it|this|this page|the page)(?: do (?:you|we) (?:need|want)| should i (?:make|print))?',
+          'how many times (?:should|do) i (?:copy|print) (?:it|this|the page|this page)'
+        ],
+        {correct:['How many of them do we need?','How many printouts would you like?','How many do I need to make?'],
+          acceptable:['What number of copies do we need?'],
+          error:['How much copies do we need?','How many copy do we need?','How many copies we need?','How many copies do we needs?'],
+          unknown:['How many pages do we need?','Do we need six copies?','Which copy do you need?']},
+        {intent:'Спросить о числе экземпляров страницы.',required:'Нужное количество копий.',ellipsis:'How many? достаточно после слова copies.',
+          styleAlternatives:[style('what number of copies','how many copies','На работе в таком вопросе обычно говорят How many copies?')],
+          errors:[
+            error('how much (?:copies|printouts)(?: do (?:you|we) (?:need|want))?','much','Для исчисляемых copies спрашивают How many copies?','How many copies do we need?'),
+            error('how many (?:copy|printout)(?: do (?:you|we) (?:need|want))?',/(?:copy|printout)(?= |$)/,'После how many здесь нужно множественное copies.','How many copies do we need?'),
+            error('how many (?:copies|printouts) (?:we|you) (?:need|want)',/(?:we|you) (?:need|want)/,'В прямом вопросе с need или want нужно do: How many copies do we need?','How many copies do we need?'),
+            error('how many (?:copies|printouts) do (?:we|you) needs','needs','После do нужна исходная форма need.','How many copies do we need?')
+          ]}),
+
+      turn('Six, please. There’s a copier by the kitchen.','Шесть, пожалуйста. Копир рядом с кухней.',
+        'Покажешь, как им пользоваться?','Can you show me how to use it?',
+        ['Could you show me how this works?','Can you show me how to make a copy?','Show me how to use it?','Do you mind showing me how it works?','Can you help me use the copier?','I don’t know how to use it. Could you show me?','How do I use it? Can you show me?','Could you walk me through it?','Will you show me what to do?'],
+        [
+          `(?:(?:${request}|will you) )?show me how (?:to use ${printMachine}|(?:it|this|(?:the|this) (?:copier|machine|printer)) works|to (?:copy (?:it|this|the page)|make (?:a copy|(?:some |the )?copies)|do it|work it))`,
+          `(?:${request}|will you) (?:show me what to do|show me(?: on (?:the|this) copier)?|help me (?:use ${printMachine}|(?:to )?make (?:a copy|copies)|with (?:it|the copier|the machine))|walk me through (?:it|this|how to use ${printMachine}))`,
+          `(?:(?:do|would) you )?mind showing me (?:how to use ${printMachine}|how (?:it|(?:the|this) copier|this) works|how to make (?:a copy|copies)|what to do)`,
+          `i do not know how to use ${printMachine} (?:${request}|will you) show me`,
+          `how (?:do|should|can) i (?:use ${printMachine}|make (?:a copy|copies))(?:(?: can| could| would| will) you show me)?`,
+          'how does (?:it|this|the copier|the copy machine) work',
+          'show me (?:what to do|how to make (?:a copy|copies))'
+        ],
+        {correct:['Could you please show me how to use the copy machine?','Would you walk me through how to use the copier?','How do I make a copy?'],
+          acceptable:['Can you demonstrate how to use it?'],
+          error:['Can you to show me how to use it?','Can you show me how use it?','Can you show me how does it work?','Can you show me how to using it?'],
+          unknown:['Can you make all the copies for me?','Can you show me where it is?','Can you tell me what it costs?']},
+        {intent:'Попросить коллегу показать, как работать с копиром.',required:'Помощь с использованием аппарата.',
+          ellipsis:'В этом разговоре Show me? просит продемонстрировать работу только что названного копира. How do I use it? запрашивает те же инструкции.',
+          styleAlternatives:[style('demonstrate','show me','Demonstrate звучит официально для помощи с копиром. Естественнее show me.')],
+          errors:[
+            error(`(?:can|could|would) you to show me how to use ${printMachine}`,'to','После can, could или would перед show не нужно to.','Can you show me how to use it?'),
+            error(`(?:can|could|would) you show me how use ${printMachine}`,'how use','В этой конструкции нужно how to use.','Can you show me how to use it?'),
+            error('(?:can|could|would) you show me how does (?:it|this|the copier) work','how does','В косвенном вопросе нужен прямой порядок: how it works.','Can you show me how it works?'),
+            error(`(?:can|could|would) you show me how to using ${printMachine}`,'using','После how to употребляется исходная форма use.','Can you show me how to use it?')
+          ]}),
+
+      turn('This is the copy button. Go ahead and press it.','Вот кнопка копирования. Нажми её.',
+        'Ничего не произошло. Он включён?','Nothing happened. Is it on?',
+        ['Nothing’s happening. Is it switched on?','It didn’t do anything. Is the copier on?','Nothing. Is it on?','Nothing happened. Is the power on?','It’s not doing anything. Did we turn it on?','Nothing came out. Is it turned on?','Nothing happens. Is this thing on?','Did you turn it on? Nothing happened.','I pressed it, but nothing happened. Is it on?'],
+        [
+          `(?:i pressed (?:it|the button)(?: and| but) )?(?:nothing(?: (?:is happening|happened|happens|came out))?|(?:it )?(?:did not|does not) do anything|it is not doing anything) (?:is (?:${printMachine}|this thing|the power) (?:on|switched on|turned on)|did (?:you|we) (?:turn|switch) (?:it on|on the copier)|have (?:you|we) (?:turned|switched) it on)`,
+          `(?:is (?:${printMachine}|this thing|the power) (?:on|switched on|turned on)|did (?:you|we) (?:turn|switch) it on) (?:nothing (?:happened|happens|came out)|it did not do anything)`,
+          'nothing(?: (?:is happening|happened|came out))? does (?:it|the copier) have power',
+          'it (?:did not|does not) (?:respond|start|run|make a copy) is (?:it|the copier|the machine) (?:on|turned on)',
+          'nothing (?:is happening|happened|came out) it is on (?:right|is it not)',
+          'i got nothing is (?:it|the machine|the copier|the power) (?:on|turned on)'
+        ],
+        {correct:['It didn’t start. Is the machine on?','Nothing’s happening. Did you switch it on?','I pressed the button and nothing came out. Is it on?'],
+          acceptable:['There was no response. Is it on?'],
+          error:['Nothing happen. Is it on?','It didn’t did anything. Is it on?','Nothing happened. Is it in?','Nothing happened. Are the copier on?'],
+          unknown:['Nothing happened.','Is it on?','A copy came out. Is it on?','Nothing happened. Is the kitchen light on?']},
+        {intent:'Связать отсутствие реакции с возможным отсутствием питания.',required:'Ничего не вышло после нажатия и вопрос, включен ли аппарат.',
+          ellipsis:'Nothing достаточно описывает результат, it обозначает копир.',
+          stage:'Вы подходите к копиру. Майя кладёт лист на стекло и опускает крышку.',
+          beContractions:['nothing','copier','power'],
+          styleAlternatives:[style('there was no response','nothing happened','There was no response похоже на формулировку отчёта. Рядом с аппаратом обычно говорят Nothing happened.')],
+          errors:[
+            error('nothing happen is (?:it|the copier) on','happen','В прошедшем нужна форма happened. Для общего настоящего — nothing happens.','Nothing happened. Is it on?'),
+            error('it did not did anything is (?:it|the copier) on','did anything','После didn’t нужно do.','It didn’t do anything. Is it on?'),
+            error(`nothing happened is ${printMachine} in`,'in','О включенном аппарате говорят It’s on, а не It’s in.','Nothing happened. Is it on?'),
+            error('nothing happened are (?:the|this) (?:copier|machine|printer) on','are','У единственного copier нужна форма is.','Nothing happened. Is the copier on?')
+          ]}),
+
+      turn('There you go. I have to get back to my desk.','Вот и всё. Мне нужно вернуться к себе за стол.',
+        'Работает! Я принесу копии.','It works! I’ll bring the copies.',
+        ['It’s working! I’ll bring them.','That worked! I’ll take the copies to the meeting.','Got it working. I can bring the copies.','It’s working now. I’ll bring the pages.','It works now. I’ll take them with me.','There we go! I’ll bring the copies.','It copied! I’ll bring them to the meeting.','It’s making copies now. I’ll take them with me.','That did it! I’ll bring the copies with me.'],
+        [
+          `(?:(?:it|that|the copier|this) (?:works|worked|is working|is making copies|copied)(?: now)?|got it working|there we go|that did it) i (?:will|can) (?:bring|take|carry) ${copies}(?: with me| along| to (?:it|the meeting|you|the meeting room))?`,
+          `i (?:will|can) (?:bring|take|carry) ${copies}(?: with me| to (?:the meeting|you))? (?:and|since|because)? ?(?:it|that|the copier) (?:works|worked|is working)(?: now)?`,
+          `(?:it works|it is working|it worked)(?: now)? i (?:will|can) bring (?:all (?:six|6)|all of them|the (?:six|6) copies)`,
+          `(?:(?:now )?it is (?:on and working|printing)|the (?:first )?copy came out) i (?:will|can) (?:bring|take) ${copies}(?: with me| to the meeting)?`,
+          `(?:(?:it|that) (?:works|worked|is working)|there we go) i am going to (?:bring|take) ${copies}(?: with me| to the meeting)?`,
+          `(?:it works|now it works|it is working now) i (?:will|can) (?:bring|take) (?:my|the) (?:pages|copies)(?: with me| to the meeting)?`
+        ],
+        {correct:['The copier’s working now. I’ll bring the copies to the meeting.','It works! I can bring all six.','It worked. I’m going to take them to the meeting.'],
+          acceptable:['It’s operational now. I’ll bring the copies.'],
+          error:['It work! I’ll bring the copies.','It works! I’ll brings the copies.','It works! I’ll bring the six copy.','It works! I’ll bring the two copies.'],
+          unknown:['It works!','I’ll bring the copies.','It works! Can you bring the copies?','It works! I’ll leave the copies here.']},
+        {intent:'Подтвердить работу копира и взять копии на совещание.',required:'Аппарат заработал, копии приносит ученик.',
+          ellipsis:'Them отсылает к копиям, а место назначения можно опустить после разговора о совещании.',
+          stage:'Майя включает копир. Ты ещё раз нажимаешь кнопку, и из копира выходит лист.',
+          beContractions:['copier'],
+          styleAlternatives:[style('it is operational now','it is working now','It’s operational now звучит технически. Коллеге у копира обычно говорят It’s working now.')],
+          errors:[
+            error(`it work i (?:will|can) (?:bring|take) ${copies}`,'work','При it в простом настоящем нужна форма works.','It works! I’ll bring the copies.'),
+            error(`it works i will (?:brings|takes) ${copies}`,'brings','После will нужна исходная форма bring: I will bring.','It works! I’ll bring the copies.'),
+            error('it works i (?:will|can) (?:bring|take) (?:the )?(?:six|6) copy','copy','После six здесь нужна форма copies.','It works! I’ll bring all six copies.'),
+            error('it works i (?:will|can) (?:bring|take) (?:the )?(?:two|three|four|five|2|3|4|5) copies',/(?:two|three|four|five|2|3|4|5) copies/,'Для встречи договорились подготовить шесть копий.','It works! I’ll bring the six copies.','wrong-number')
+          ]}),
+
+      turn('Great. I’ll see you there.','Отлично. Тогда увидимся там.',
+        'В какой комнате будет совещание?','Which room is the meeting in?',
+        ['Where’s the meeting?','What room is the meeting in?','Which room are we meeting in?','Where are we meeting?','Where’s the meeting going to be?','Which room should I go to for the meeting?','What room are we using?','Which room?','Where should I go for the meeting?'],
+        [
+          `(?:what|which) room (?:is ${meetingRoom} in|will ${meetingRoom} be in|are we (?:meeting|going to meet) in|are we using(?: for ${meetingRoom})?|(?:should i|do i) go to(?: for ${meetingRoom})?)`,
+          `where (?:is ${meetingRoom}(?: going to be| being held)?|will ${meetingRoom} be|are we (?:meeting|going to meet)|(?:do|should) i go(?: for ${meetingRoom})?)`,
+          '(?:what|which) (?:meeting |conference )?room(?: is it in| are we in| are we using| should i go to)?',
+          '(?:where|which room) (?:is that|will that be|is it(?: going to be)?|will it be)',
+          `(?:do you know|can you tell me) (?:where ${meetingRoom} is|which room ${meetingRoom} is in|where we are meeting)`,
+          `where (?:do|will|should) we (?:meet|have ${meetingRoom})`
+        ],
+        {correct:['Where’s the team meeting going to be?','Which conference room are we in?','What room will our meeting be in?'],
+          acceptable:['In which room will the meeting take place?'],
+          error:['Which room the meeting is in?','Which room is the meeting?','Where the meeting is?','Where are the meeting?'],
+          unknown:['What time is the meeting?','Which room was the meeting in?','How long is the meeting?']},
+        {intent:'Узнать, куда идти на совещание.',required:'Место текущего совещания.',
+          ellipsis:'Which room? после I’ll see you there выясняет, где именно встреча.',
+          styleAlternatives:[style('in which room will the meeting take place','which room will the meeting be in','Для разговора с коллегой проще Which room will the meeting be in?')],
+          errors:[
+            error(`(?:what|which) room ${meetingRoom} is in`,'meeting is','В прямом вопросе здесь нужен порядок is the meeting.','Which room is the meeting in?'),
+            error(`(?:what|which) room is ${meetingRoom}`,'room','С Which room нужно in в конце либо перед which room. Без in можно спросить Where’s the meeting?','Which room is the meeting in?'),
+            error(`where ${meetingRoom} is`,'meeting is','В прямом вопросе с where форму is ставят перед подлежащим.','Where’s the meeting?'),
+            error(`where are ${meetingRoom}`,'are','Для одного совещания нужна форма is.','Where’s the meeting?')
+          ]})
+    ],
+    ending:{en:'The big room across from the kitchen. See you at ten!',ru:'В большой комнате напротив кухни. Увидимся в десять!'}
+  });
+})(typeof window!=='undefined'?window:globalThis);
+
+</script>
+  <script>
+(function(root){
+  'use strict';
+  const turn = root.A1BatchTurn;
+  const {ask,request} = root.A1BatchForms;
+  const error = (pattern, fragment, note, correction, code) => ({pattern,fragment,note,correction,code});
+  const style = (from,to,note,focus) => ({from,to,note,focus});
+  const cards = '(?:the |my |our )?(?:cards|playing cards|deck of cards)';
+  const waitTen = '(?:wait|give it|give the rain) (?:for )?(?:another |an extra |about )?(?:ten|10)(?: more)? minutes';
+  const jacket = '(?:a|my) (?:light |warm )?jacket';
+  const lock = '(?:a|one) (?:pad)?lock';
+  const back = '(?:bring|give|hand) (?:it|the (?:pad)?lock) back|return (?:it|the (?:pad)?lock)';
+  const bag = '(?:my|this|the) (?:gym )?bag';
+
+  root.DIALOGUES.push({
+    id:'a1-weather',topic:'weather',topicLabel:'Погода и планы',title:'Прогулка с Норой',
+    speaker:'Нора, подруга',level:'A1',length:'long',checking:'construction',
+    context:'Вы с Норой собираетесь прогуляться. Она зашла к тебе домой, и вы уже у входной двери.',
+    tone:'Неформальный разговор друзей, которые вместе решают, как провести время.',
+    authorSynopsis:'Дождь меняет планы. Друзья остаются дома и играют в карты. Когда дождь прекращается, они решают немного подождать и собираются на прогулку.',
+    reviewFunctions:['Заметить причину задержки','Назвать недостающую защиту от дождя','Предложить остаться дома','Выбрать занятие','Подсказать, где лежат карты','Попросить научить новой игре','Сообщить, что дождь закончился','Указать на оставшуюся воду','Договориться о паузе перед выходом','Взять одежду для прогулки'],
+    turns:[
+      turn('Ready? I’ll get the door.', 'Готов? Я открою дверь.',
+        'Подожди, на улице дождь.', 'Wait, it’s raining.',
+        ['Hold on. It’s raining outside.', 'Wait a second. It’s raining out.', 'Hang on, it’s raining.', 'Just a second. It’s raining.', 'One sec. It’s raining.', 'Wait a minute. It’s raining out there.', 'Hold up. Look, it’s raining.', 'Wait. It’s started raining.', 'Wait a bit, it’s raining.', 'Wait, it’s raining now.', 'Hang on, there’s rain coming down.'],
+        ['(?:oh )?(?:wait(?: (?:a (?:second|sec|minute|bit|moment)|one (?:second|sec)))?|(?:hang|hold) on(?: (?:a (?:second|sec|minute|moment)|one (?:second|sec)))?|hold up(?: a (?:second|sec|minute))?|(?:just )?(?:a|one) (?:second|sec)) (?:look )?(?:it is raining(?: (?:out(?:side)?|out there|now))?|it has started raining|there is rain coming down)',
+          '(?:oh )?it is raining(?: (?:out(?:side)?|out there|now))? (?:wait|hang on|hold on)(?: a (?:second|sec|minute))?',
+          '(?:oh |look )?it is raining(?: (?:out(?:side)?|out there|now))?',
+          '(?:wait|hold on|hang on)(?: a (?:second|sec|minute))? (?:look at the rain|it is starting to rain|it is pouring(?: out(?:side)?)?)'],
+        {correct:['Hold on a sec. It’s raining now.', 'Oh, it’s raining out. Hang on a second.', 'Look, it’s raining.'],acceptable:['One moment. It’s raining.'],
+          error:['Wait, it raining outside.', 'Wait, it rains now.'],unknown:['Wait.', 'Wait, it’s not raining.', 'Wait, it’s snowing.']},
+        {intent:'Остановить выход, заметив дождь.',required:'Дождь идёт сейчас.',ellipsis:'Замечание It’s raining у двери само объясняет, почему выход откладывается.',
+          styleAlternatives:[style('one moment','one sec','One moment звучит чуть официальнее обращения к другу. Здесь обычнее One sec или Hang on.')],
+          errors:[error('wait it raining(?: outside)?','raining','Для действия сейчас нужна форма is перед raining.','Wait, it’s raining.'),
+            error('wait it rains now','rains','Здесь речь о дожде в данный момент. Для этого употребляют is raining.','Wait, it’s raining now.')]}),
+      turn('Oh, right. I left my umbrella in the car.', 'Ой, точно. Я оставила зонт в машине.',
+        'У меня тоже нет зонта.', 'I don’t have an umbrella either.',
+        ['I don’t have one either.', 'I haven’t got one either.', 'I don’t have one with me either.', 'I didn’t bring an umbrella either.', 'Same here.', 'No umbrella here either.', 'I’m without one too.', 'I don’t have an umbrella with me either.', 'Mine isn’t here either.', 'I didn’t bring one either.', 'I left mine behind too.'],
+        ['(?:i )?(?:do not have|have not got|did not bring) (?:an umbrella|one)(?: (?:with|on) me)?(?: either)?',
+          'me neither|same here|(?:i have )?no umbrella(?: (?:with|on) me| here)?(?: either)?',
+          'i am without (?:an umbrella|one) (?:too|as well)|mine is not here either|i left mine behind too',
+          'i have no umbrella(?: (?:with|on) me)?(?: either)?',
+          'neither of us (?:has|brought) (?:one|an umbrella)'],
+        {correct:['Me neither.', 'I haven’t got an umbrella with me either.', 'Don’t have one either.'],acceptable:['I don’t have one as well.'],error:['I don’t have umbrella either.', 'I not have one either.'],unknown:['I have an umbrella.', 'Mine is in my bag.', 'I only have one.']},
+        {intent:'Сообщить, что у ученика сейчас тоже нет зонта.',required:'Зонта с собой нет.',ellipsis:'One, Me neither и Same here отсылают к отсутствию зонта у двери.',rejectAffirmed:true,
+          styleAlternatives:[style('as well','either','После отрицания естественнее either, когда говорящий добавляет, что у него зонта тоже нет.')],
+          errors:[error('i (?:do not have|have not got|did not bring) umbrella(?: either)?','umbrella','Перед единственным исчисляемым umbrella здесь нужен артикль an.','I don’t have an umbrella either.','missing-determiner'),
+            error('i not have (?:an umbrella|one)(?: either)?','not have','В отрицании с have здесь нужна форма don’t have.','I don’t have one either.')]}),
+      turn('We can still go. It’s just a little rain.', 'Мы всё равно можем пойти. Дождь совсем слабый.',
+        'Давай пока останемся дома.', 'Let’s stay in for now.',
+        ['Let’s stay home for now.', 'Can we stay inside for a bit?', 'How about we stay here for now?', 'Let’s stay inside a little longer.', 'I’d rather stay in for now.', 'Why don’t we stay home for a while?', 'Could we stay in a little longer?', 'Let’s just stay here for now.', 'I’d like to stay indoors for a bit.', 'Maybe we could stay home for now.', 'I think we should stay inside for a while.'],
+        ['(?:no )?(?:let us(?: just)?|(?:can|could|should) we(?: just)?|why (?:do not we|do we not)|how about we|(?:maybe )?we could|i think we should|i would (?:rather|prefer to|like to)) stay (?:in|inside|indoors|here|home|at home)(?: (?:for (?:now|a (?:bit|while|little while|little longer)|the moment)|a little (?:while|longer)|until it stops(?: raining)?))?',
+          '(?:how|what) about staying (?:in|inside|indoors|here|home|at home)(?: for (?:now|a (?:bit|while|little while)|the moment)| a (?:bit|little) longer)?',
+          'let us not go (?:out|outside) (?:just yet|yet|right now)',
+          '(?:no )?stay (?:in|inside|here|home|at home) for (?:now|a bit)',
+          'how about we (?:wait inside|stay put)(?: for (?:now|a bit|a while))?'],
+        {correct:['Lets stay inside for a while.', 'How about staying at home for now?', 'Why don’t we stay in until it stops raining?'],acceptable:['Let’s stay in for the time being.'],
+          error:['Let’s to stay in for now.', 'Let’s staying home for now.', 'Let’s go out now.'],unknown:['Let’s go to the store.', 'I’m home now.', 'We can stay out for now.']},
+        {intent:'Предложить отложить прогулку и остаться дома.',required:'Остаться дома сейчас.',ellipsis:'Stay in в ответ на предложение выйти обозначает временный план даже без for now.',allowLets:true,
+          styleAlternatives:[style('for the time being','for now','For the time being звучит чуть официальнее, чем for now в разговоре друзей.')],
+          errors:[error('let us to stay (?:in|inside|home|here|at home)(?: for (?:now|a bit|a while))?','to stay','После let’s нужен глагол без to.','Let’s stay in for now.'),
+            error('let us staying (?:in|inside|home|here|at home)(?: for (?:now|a bit|a while))?','staying','После let’s нужна форма stay.','Let’s stay home for now.'),
+            error('let us go out now','go out now','Это предложение выйти сейчас. По заданию друзья остаются дома.','Let’s stay in for now.','opposite-intent')]}),
+      turn('Sure. What do you want to do?', 'Хорошо. Чем хочешь заняться?',
+        'Может, сыграем в карты?', 'How about we play cards?',
+        ['Want to play cards?', 'Let’s play cards.', 'How about a game of cards?', 'We could play cards.', 'What about playing cards?', 'Maybe a game of cards?', 'Do you want to play cards?', 'Why don’t we play cards?', 'Should we play cards?', 'Feel like playing cards?', 'I’m up for a game of cards.', 'How about we play a game of cards together?'],
+        ['(?:(?:how|what) about(?: a quick game of cards| a game of cards| playing cards| we play (?:a game of )?cards(?: together)?)|(?:maybe )?(?:let us|we could|(?:can|could|should|shall) we|why (?:do not we|do we not)) (?:play cards|play a (?:quick )?game of cards)|(?:do you )?(?:want to play|feel like playing) (?:a (?:quick )?game of )?cards)',
+          '(?:maybe )?(?:cards|a (?:quick )?game of cards)',
+          'i (?:am up for a (?:quick )?game of cards|would like to play cards|feel like playing cards)',
+          '(?:maybe we (?:could|can)|let us) have a game of cards'],
+        {correct:['Lets play a quick game of cards.', 'How about playing cards?', 'Could we play a game of cards?'],acceptable:['How about we engage in a game of cards?'],
+          error:['Let’s to play cards.', 'How about play cards?'],unknown:['Let’s play chess.', 'I don’t want to play cards.', 'I have a deck of cards.']},
+        {intent:'Выбрать карты как совместное занятие.',required:'Предложение сыграть в карты.',ellipsis:'Cards? и A game of cards? предлагают занятие в ответ на прямой вопрос.',allowLets:true,
+          styleAlternatives:[style('engage in a game of cards','play cards','Engage in звучит официально для предложения сыграть с другом. Обычно говорят play cards.','engage in')],
+          errors:[error('let us to play (?:a game of )?cards','to play','После let’s нужен глагол без to.','Let’s play cards.'),
+            error('(?:how|what) about play cards','play','После how about подходит форма playing или отдельная конструкция we play.','How about playing cards?')]}),
+      turn('Good idea. Where are the cards?', 'Хорошая идея. Где карты?',
+        'В верхнем ящике.', 'In the top drawer.',
+        ['They’re in the top drawer.', 'Top drawer.', 'Check the top drawer.', 'Look in the top drawer.', 'You’ll find them in the top drawer.', 'Try the top drawer.', 'They’re inside the top drawer.', 'The top drawer.', 'I keep them in the top drawer.', 'The cards are in the top drawer.'],
+        ['(?:(?:they are|'+cards+' are|you will find them|i keep them) )?(?:in|inside) the (?:top|topmost|highest) drawer',
+          '(?:the )?(?:top|topmost|highest) drawer',
+          '(?:check|try) the (?:top|topmost|highest) drawer',
+          'the (?:top|topmost|highest) drawer has (?:them|the cards)',
+          'look (?:in|inside) the (?:top|topmost|highest) drawer',
+          'you can find (?:them|the cards) (?:in|inside) the (?:top|topmost|highest) drawer'],
+        {correct:['Inside the top drawer.', 'You’ll find them inside the top drawer.', 'Try the highest drawer.'],acceptable:['In the uppermost drawer.'],
+          error:['They’re in top drawer.', 'They’re on the top drawer.', 'They’re in the bottom drawer.'],unknown:['In the drawer.', 'In the kitchen.', 'On top of the desk.']},
+        {intent:'Помочь найти конкретный ящик.',required:'Внутри верхнего ящика.',ellipsis:'Top drawer однозначно отвечает на Where are the cards?',
+          styleAlternatives:[style('uppermost drawer','top drawer','Uppermost drawer звучит формальнее, чем обычное top drawer.')],
+          errors:[error('(?:they are )?(?:in|inside) top drawer','top','Перед top drawer в этой полной предложной группе нужен the.','In the top drawer.','missing-determiner'),
+            error('(?:they are )?on the top drawer','on','Внутри ящика — in the drawer. On указывает на поверхность.','They’re in the top drawer.'),
+            error('(?:they are )?in the bottom drawer','bottom','Карты лежат в верхнем ящике. Bottom означает нижний.','They’re in the top drawer.','wrong-location')]}),
+      turn('Found them! I know a fun game. It’s called Go Fish.', 'Нашла! Я знаю забавную игру. Она называется Go Fish.',
+        'Научишь меня играть?', 'Can you teach me?',
+        ['Could you show me how to play?', 'Will you teach me?', 'Can you teach me how to play?', 'Show me how to play?', 'Could you teach me the game?', 'Want to show me how it works?', 'Could you explain the rules?', 'Can you show me what to do?', 'Can you teach me to play it?', 'Would you mind showing me how to play?', 'Can you walk me through it?'],
+        ['(?:(?:can|could|would|will) you )?(?:teach me(?: (?:the game|go fish|(?:how )?to play(?: (?:it|go fish))?))?|show me(?: (?:how to play(?: (?:it|go fish))?|how (?:it|the game) works|what to do))?|explain the rules(?: to me)?|walk me through (?:it|the game|the rules))',
+          '(?:do you )?want to (?:teach me|show me how (?:to play|it works))',
+          'would you mind (?:teaching me(?: how to play)?|showing me how to play|explaining the rules(?: to me)?)',
+          '(?:how (?:do (?:i|you)|can i) play(?: (?:it|go fish))?|what are the rules)',
+          'could i get a (?:quick )?explanation of the rules'],
+        {correct:['Show me how it works?', 'Could you teach me to play Go Fish?', 'What are the rules?'],acceptable:['Could you instruct me in how to play?'],
+          error:['Can you to teach me?', 'Can you learn me how to play?', 'Could you explain me the rules?'],unknown:['I already know how to play.', 'I can teach you.', 'Can you deal the cards?']},
+        {intent:'Попросить объяснить, как играть.',required:'Попросить Нору научить игре или объяснить правила.',ellipsis:'В Could you teach me? игра однозначно понятна из предыдущей реплики.',
+          styleAlternatives:[style('instruct me in how to play','show me how to play','Instruct me звучит как просьба об официальном обучении. С другом привычнее show me как в show me how to play.')],
+          errors:[error('(?:can|could|will|would) you to teach me(?: how to play)?','to teach','После can, could, will или would нужен глагол без to.','Can you teach me?'),
+            error('(?:can|could|will|would) you learn me(?: how to play)?','learn','Teach — научить кого-то. Learn — научиться самому.','Can you teach me how to play?'),
+            error('(?:can|could|will|would) you explain me the rules','explain me the rules','У explain сначала называют то, что объясняют, а получателя добавляют через to.','Could you explain the rules to me?')]}),
+      turn('Nice! You won that one.', 'Здорово! Ты выиграл этот раунд.',
+        'Смотри, дождь перестал.', 'Look, it stopped raining.',
+        ['Look, the rain stopped.', 'Hey, it’s stopped raining.', 'Look outside. The rain’s stopped.', 'It isn’t raining anymore.', 'The rain is over.', 'Hey, it’s not raining now.', 'Look, the rain has stopped.', 'It stopped.', 'Looks like the rain stopped.', 'No more rain!', 'Hey, the rain’s gone.'],
+        ['(?:(?:hey|oh|look(?: outside)?) )?(?:it (?:has )?stopped(?: raining)?|the rain (?:has )?stopped(?: now)?|it is not raining (?:anymore|any more|now)|the rain is over|no more rain|the rain is gone)',
+          '(?:it )?looks like (?:it (?:has )?stopped raining|the rain (?:has )?stopped(?: now)?|it is not raining anymore)',
+          '(?:hey |look )?it has cleared up'],
+        {correct:['Look outside, it has stopped raining.', 'Hey, it’s cleared up!', 'It’s not raining any more.'],acceptable:['Look, the rain has ceased.'],
+          error:['Look, it stop raining.', 'It stopped to rain.', 'It is stopped raining.', 'It’s still raining.'],unknown:['The rain is lighter now.', 'I hope the rain stops.', 'It stopped snowing.']},
+        {stage:'Нора объяснила правила, и вы сыграли один раунд. Ты смотришь в окно.',intent:'Заметить, что можно снова обсуждать выход.',required:'Дождь больше не идёт.',ellipsis:'It stopped у окна отсылает к дождю, из-за которого друзья остались дома.',hasParticiples:['stopped','cleared'],
+          styleAlternatives:[style('rain has ceased','rain has stopped','Ceased звучит как сводка о погоде. В разговоре достаточно stopped.','ceased')],
+          errors:[error('(?:look )?it stop raining','stop','Дождь уже прекратился. Здесь нужна форма stopped.','Look, it stopped raining.'),
+            error('(?:look )?it stopped to rain','to rain','Прекращение действия выражают через stop + -ing: stopped raining.','It stopped raining.'),
+            error('it is stopped raining','is','В present perfect здесь употребляют has: it has stopped raining.','It has stopped raining.'),
+            error('it is still raining','still','Здесь дождь уже закончился. Still указывает, что он продолжается.','It isn’t raining anymore.','opposite-intent')]}),
+      turn('Want to go out now?', 'Хочешь теперь выйти?',
+        'На ступеньках ещё вода.', 'There’s still water on the steps.',
+        ['There’s water on the steps.', 'The steps are still wet.', 'They’re still wet out there.', 'The steps are still all wet.', 'There’s still some water on the steps.', 'Those steps are still wet.', 'Look, the steps are wet.', 'The steps haven’t dried yet.', 'The front steps are still wet.', 'There’s still water on the stairs.', 'Still wet on the steps.'],
+        ['(?:look )?(?:the |those |these )?(?:front )?(?:steps|stairs) (?:are (?:still )?(?:all |really )?wet|have not dried(?: out)?(?: yet)?|still have (?:some )?water on them)',
+          '(?:look )?(?:there is )?(?:still )?(?:some )?water (?:left |out )?on (?:the |those |these )?(?:front )?(?:steps|stairs)',
+          '(?:they are )?still (?:all )?wet (?:out there|on the (?:front )?(?:steps|stairs))',
+          'look at (?:all )?the water on the (?:front )?(?:steps|stairs)',
+          'there (?:are (?:still )?puddles|is (?:still )?a puddle) on the (?:front )?(?:steps|stairs)'],
+        {correct:['Look at all the water on the front steps.', 'The stairs haven’t dried out.', 'There are still puddles on the front steps.'],acceptable:['There remains water on the steps.'],
+          error:['The steps is still wet.', 'There are still water on the steps.', 'The steps are dry now.'],unknown:['The grass is still wet.', 'It’s still raining.', 'There’s still water.']},
+        {stage:'Вы выглядываете из двери. На ступеньках крыльца блестит вода.',intent:'Объяснить, почему сейчас лучше ещё подождать.',required:'Ступеньки всё ещё мокрые.',ellipsis:'They’re still wet out there подходит, потому что оба смотрят на ступеньки.',
+          styleAlternatives:[style('there remains','there is','There remains звучит как описание состояния в отчёте. В разговоре обычнее there’s.')],
+          errors:[error('(?:the )?(?:steps|stairs) is (?:still )?wet','is','Steps во множественном числе, поэтому нужна форма are.','The steps are still wet.'),
+            error('there are (?:still )?(?:some )?water on the (?:steps|stairs)','are','С неисчисляемым water здесь нужна форма is.','There’s still water on the steps.'),
+            error('the (?:steps|stairs) are dry now','dry','Ступеньки по заданию ещё мокрые. Dry означает сухие.','The steps are still wet.','opposite-intent')]}),
+      turn('Good point. We have time.', 'Точно. У нас есть время.',
+        'Давай подождём ещё десять минут.', 'Let’s wait another ten minutes.',
+        ['Let’s wait ten more minutes.', 'How about ten more minutes?', 'Can we wait ten more minutes?', 'Let’s give it another ten minutes.', 'Ten more minutes?', 'Why don’t we wait another ten minutes?', 'We could wait for another ten minutes.', 'How about we give it ten more minutes?', 'I’d wait another ten minutes.', 'Let’s stay here ten more minutes.', 'How about waiting ten more minutes?'],
+        ['(?:let us|(?:can|could|should) we|why (?:do not we|do we not)|(?:maybe )?we could|how about we|i would) '+waitTen,
+          '(?:(?:how|what) about |maybe )?(?:another (?:ten|10)|(?:ten|10) more) minutes',
+          '(?:how|what) about waiting (?:for )?(?:another (?:ten|10)|(?:ten|10) more) minutes',
+          '(?:let us|(?:can|could|should) we|why (?:do not we|do we not)) stay (?:here|in|inside) (?:for )?(?:another (?:ten|10)|(?:ten|10) more) minutes',
+          '(?:let us )?'+waitTen],
+        {correct:['Lets wait for another 10 minutes.', 'Can we give it ten more minutes?', 'What about another ten minutes?'],acceptable:['Let’s wait an additional ten minutes.'],
+          error:['Let’s wait another ten minute.', 'Let’s wait another five minutes.', 'Let’s to wait ten more minutes.'],unknown:['Let’s wait a bit.', 'Let’s wait twenty minutes.', 'We waited ten minutes.']},
+        {intent:'Выбрать, сколько ещё подождать.',required:'Предложение подождать десять минут.',ellipsis:'Ten more minutes? обозначает срок ожидания в ответ на We have time.',allowLets:true,
+          styleAlternatives:[style('an additional','another','An additional звучит чуть официальнее, чем another в разговоре друзей.')],
+          errors:[error('let us wait (?:for )?(?:another )?(?:ten|10)(?: more)? minute','minute','После ten нужна форма множественного числа minutes.','Let’s wait another ten minutes.'),
+            {...error('let us wait (?:for )?(?:another )?(?:five|5)(?: more)? minutes','five','Здесь нужно предложить ещё десять минут.','Let’s wait another ten minutes.','wrong-quantity'),fragmentPattern:'five|5'},
+            error('let us to '+waitTen,'to wait','После let’s нужен глагол без to.','Let’s wait ten more minutes.')]}),
+      turn('Looks better now. Ready to go?', 'Сейчас уже лучше. Пойдём?',
+        'Да, только возьму куртку.', 'Yeah, let me grab my jacket.',
+        ['Sure, I’ll get my jacket.', 'I just need my jacket.', 'Let me get my jacket first.', 'One sec, I need a jacket.', 'Yeah, just grabbing my jacket.', 'I’ll just put on my jacket.', 'I’ll be right there. Just need my jacket.', 'Wait, I’ll grab a jacket.', 'Give me a second to get my jacket.', 'Just getting my jacket.', 'Yes, I’m going to grab my jacket.'],
+        ['(?:(?:wait|hang on|hold on|one (?:second|sec)) )?(?:i (?:(?:will|am going to)(?: just)?|can just) (?:grab|get|take|put on)|let me(?: just)? (?:grab|get|take|put on)|(?:i )?(?:just )?need(?: to (?:get|grab|put on))?|(?:i am )?(?:just )?(?:grabbing|getting|putting on)) '+jacket+'(?: first)?',
+          '(?:give me (?:a (?:second|sec|minute|moment)|one (?:second|sec)) to (?:grab|get|put on)|one (?:second|sec) while i (?:grab|get|put on)) '+jacket,
+          'i will be right (?:there|back) (?:i )?(?:just )?(?:need|have to get) '+jacket,
+          '(?:just |one sec )?'+jacket+' first',
+          'i am ready (?:i )?(?:just )?(?:need to|have to) (?:get|grab|put on) '+jacket],
+        {correct:['Let me just put on my jacket.', 'Need my jacket first.', 'One second while I get a jacket.'],acceptable:['Let me retrieve my jacket.'],
+          error:['Let me grabbing my jacket.', 'I’ll grab jacket.', 'I won’t take my jacket.'],unknown:['I’ll take my umbrella.', 'We’re ready to go.', 'I already have my jacket.']},
+        {stage:'Прошло десять минут. Вода стекла со ступенек, и вы снова собираетесь выходить.',intent:'Подтвердить готовность после короткой задержки за курткой.',required:'Взять или надеть куртку перед выходом.',ellipsis:'Just grabbing my jacket отвечает, что осталось сделать перед выходом.',
+          styleAlternatives:[style('retrieve','grab','Retrieve звучит формальнее, чем обычное grab или get для куртки перед выходом.')],
+          errors:[error('let me grabbing '+jacket,'grabbing','После let me нужна форма grab.','Let me grab my jacket.'),
+            error('i will (?:grab|get|take) jacket','jacket','Перед существительным jacket в единственном числе здесь нужен определитель: my или a.','I’ll grab my jacket.','missing-determiner'),
+            error('i will not (?:grab|get|take) '+jacket,'not','В задании говорящий собирается взять куртку. Отрицание меняет смысл.','I’ll grab my jacket.','opposite-intent')]})
+    ],
+    ending:{en:'Good idea. It’s a little cold out now.',ru:'Хорошая мысль. На улице теперь прохладно.'}
+  });
+
+  root.DIALOGUES.push({
+    id:'a1-gym',topic:'gym',topicLabel:'Спортзал',title:'Пробное занятие',
+    speaker:'Сотрудник спортзала',level:'A1',length:'long',checking:'construction',
+    context:'Ты записался на пробное занятие в спортзале на имя Сэм (Sam). Ты пришёл с сумкой и подходишь к стойке.',
+    tone:'Спокойный короткий разговор посетителя с сотрудником на стойке.',
+    authorSynopsis:'Сэм отмечается на пробное занятие и берёт замок для шкафчика. Занятие уже началось. Сэм просит предупредить тренера, что скоро подойдёт.',
+    reviewFunctions:['Объяснить цель визита','Назвать имя записи','Узнать, куда убрать сумку','Выяснить, чем закрыть шкафчик','Попросить замок на время','Узнать, как закрыть замок','Договориться о возврате','Проверить время начала','Выяснить, можно ли войти с опозданием','Попросить предупредить тренера'],
+    turns:[
+      turn('Hi! What can I do for you?', 'Здравствуйте! Чем могу помочь?',
+        'Я на сегодняшнее пробное занятие.', 'I’m here for the trial class today.',
+        ['I’m here for today’s trial class.', 'I signed up for today’s trial class.', 'I’m taking the trial class today.', 'I’m here to try the class today.', 'I’ve got a trial class today.', 'I’m booked for the trial class today.', 'I have a spot in today’s trial class.', 'The trial class today, please.', 'Here for today’s trial class.', 'I’m here to try a class.'],
+        ['(?:i am )?here for (?:the |my |a )trial class(?: today)?',
+          '(?:i am )?here for today\'s trial class',
+          '(?:i (?:am (?:here for|taking|booked for|signed up for)|signed up for|have(?: got)?(?: a spot in)?|booked)) (?:the |my |a )trial class(?: today)?',
+          'i (?:signed up for|am taking|am booked for|have (?:got )?a spot in) today\'s trial class',
+          '(?:i am )?here to try (?:out )?(?:(?:the|a) class(?: today)?|today\'s class)',
+          '(?:the )?trial class today|today\'s trial class',
+          'i came for (?:the |my |a )trial class(?: today)?',
+          'i have (?:a spot|a place|a booking) (?:in|for) (?:the trial class today|today\'s trial class)'],
+        {correct:['Trial class today, please.', 'I have a trial class today.', 'Here to try the class today.'],acceptable:['I’m here to attend today’s trial class.'],
+          error:['I here for the trial class today.', 'I’m here for trial class today.', 'I’m here for tomorrow’s trial class.'],unknown:['I’m here for my usual class.', 'I’m here to buy a membership.', 'What is the trial class like?']},
+        {intent:'Назвать цель визита на стойке.',required:'Участие в пробном занятии сейчас, сегодня.',ellipsis:'Here for the trial class и название занятия в ответ на What can I do for you? достаточно обозначают цель.',
+          styleAlternatives:[style('here to attend','here for','Attend уместно, но на стойке в коротком объяснении обычно говорят here for.','to attend')],
+          errors:[error('i here for (?:the |my |a )trial class(?: today)?','here','После I в этой конструкции нужна форма am.','I’m here for the trial class today.'),
+            error('i am here for trial class(?: today)?','trial','Перед trial class в этой фразе нужен определитель: the или my.','I’m here for the trial class today.','missing-determiner'),
+            error('i am here for tomorrow\'s trial class','tomorrow\'s','Занятие сегодня. Tomorrow’s означает завтрашнее.','I’m here for today’s trial class.','wrong-time')]}),
+      turn('Great. What name is it under?', 'Отлично. На какое имя запись?',
+        'На имя Сэм.', 'It’s under Sam.',
+        ['Sam.', 'Under Sam.', 'It’s in Sam’s name.', 'I signed up as Sam.', 'My name’s Sam.', 'I’m Sam.', 'The name is Sam.', 'The name on the list is Sam.'],
+        ['(?:just )?sam', '(?:(?:it is|the (?:booking|reservation) is) )?under (?:the name )?sam',
+          '(?:(?:it is|the (?:booking|reservation) is) )?in sam\'s name',
+          'i (?:am sam|(?:booked|registered|signed up) (?:as|under(?: the name)?) sam)',
+          '(?:my name|the name(?: on (?:the|your) list)?) is sam',
+          'sam is the name(?: on (?:the|my) (?:booking|list|reservation))?',
+          '(?:i booked (?:it|the class)|you will find (?:it|me)) under sam',
+          'you can look (?:me|it) up under sam'],
+        {correct:['Just Sam.', 'Under the name Sam.', 'I registered under Sam.'],acceptable:['It’s under the name of Sam.'],
+          error:['It’s under name Sam.', 'My name are Sam.', 'It’s under Alex.'],unknown:['It’s under Sam Brown.', 'I didn’t sign up.', 'My friend’s name is Sam.']},
+        {intent:'Назвать имя, по которому сотрудник найдёт запись.',required:'Имя Sam.',ellipsis:'Sam отвечает на вопрос целиком; повторять запись не нужно.',
+          beContractions:['name'],
+          styleAlternatives:[style('under the name of','under','Under the name of звучит длиннее, чем обычное under при проверке списка.')],
+          errors:[error('(?:it is )?under name sam','name','В обороте under the name Sam перед name нужен артикль the.','It’s under the name Sam.','missing-determiner'),
+            error('(?:my|the) name are sam','are','Перед Sam со словом name нужен is в единственном числе.','My name is Sam.'),
+            error('(?:it is )?under alex','alex','Запись сделана на Sam. Alex — другое имя.','It’s under Sam.','wrong-name')]}),
+      turn('I found your name. You can go in.', 'Нашёл вашу запись. Можете проходить.',
+        'Куда можно положить сумку?', 'Where can I put my bag?',
+        ['Where do I put my bag?', 'Where should I leave my bag?', 'Is there a place for my bag?', 'Where can I leave this?', 'Where does this go?', 'Can I leave my bag somewhere?', 'Where can I keep my bag?', 'Is there somewhere I can put my bag?', 'Where can this go?', 'Do you have somewhere for my bag?', 'Where should my bag go?'],
+        ['where (?:can|could|do|should) i (?:put|leave|keep|store) (?:'+bag+'|this|it)',
+          'where (?:does|can|should) (?:'+bag+'|this|it) go',
+          'is there (?:somewhere|a (?:place|spot)) (?:for '+bag+'|(?:i can |to )(?:put|leave|keep|store) '+bag+')',
+          '(?:do you have|is there) (?:somewhere|a (?:place|spot)) for '+bag,
+          ask+' (?:put|leave|keep|store) '+bag+' somewhere'],
+        {correct:['Where could I store this gym bag?', 'Where should I put this?', 'Is there a spot for my bag?'],acceptable:['Where should I deposit my bag?'],
+          error:['Where I can put my bag?', 'Where can I to put my bag?', 'Where can I put bag?'],unknown:['Can I bring my bag in?', 'Where can I put my shoes?', 'Where’s my bag?']},
+        {intent:'Найти, где оставить принесённую сумку.',required:'Вопрос о месте для сумки.',ellipsis:'This или it относятся к сумке, которую ученик держит у стойки.',stage:'Ты показываешь на сумку у своих ног.',
+          styleAlternatives:[style('deposit','leave','Deposit звучит как инструкция о сдаче вещей. В обычном вопросе естественнее leave или put.')],
+          errors:[error('where i (?:can|could|should) (?:put|leave|keep) '+bag,'i can','В прямом вопросе where can стоит перед I.','Where can I put my bag?'),
+            error('where (?:can|could|should) i to (?:put|leave|keep) '+bag,'to put','После can, could и should нужен глагол без to.','Where can I put my bag?'),
+            error('where (?:can|could|do|should) i (?:put|leave|keep) bag','bag','Перед bag в единственном числе нужен определитель, например my.','Where can I put my bag?','missing-determiner')]}),
+      turn('In a locker. The lockers are around the corner.', 'В шкафчик. Шкафчики за углом.',
+        'А как его запереть?', 'How do I lock it?',
+        ['How do I lock the locker?', 'How do I lock one?', 'Do I need a lock?', 'Does it have a lock?', 'What do I use to lock it?', 'How can I lock it?', 'How does it lock?', 'What do I lock it with?', 'What do I need to lock it?', 'Do I need my own lock?', 'What keeps it locked?'],
+        ['how (?:do|can|should) (?:i|you) lock (?:it|one|(?:this|the) locker)',
+          'how (?:does (?:it|the locker)|do the lockers) lock',
+          '(?:do i need (?:a lock|my own lock)|(?:does it|do the lockers) (?:have|come with) a lock)',
+          'what (?:do|can|should) i (?:use|need) to lock (?:it|one|(?:this|the) locker)',
+          'what (?:do|can|should) i lock (?:it|one|(?:this|the) locker) with',
+          'what keeps (?:it|the locker) locked',
+          'how am i supposed to lock (?:it|one|(?:this|the) locker)'],
+        {correct:['Do the lockers come with a lock?', 'What should I lock the locker with?', 'How do the lockers lock?'],acceptable:['What do I require to lock it?'],
+          error:['How I do lock it?', 'Do I need lock?', 'How do I to lock it?'],unknown:['How can I open it?', 'Do I need a bag?', 'Where are the lockers?']},
+        {intent:'Уточнить, как запереть шкафчик и нужно ли что-то для этого.',required:'Вопрос о замке или о способе запереть шкафчик.',ellipsis:'It и one указывают на выбранный шкафчик.',
+          styleAlternatives:[style('require','need','Require звучит официальнее. На стойке в простом вопросе достаточно need.')],
+          errors:[error('how i do lock (?:it|one|(?:this|the) locker)','i do','В прямом вопросе сначала do, затем I.','How do I lock it?'),
+            error('do i need lock','lock','Перед исчисляемым lock здесь нужен артикль a.','Do I need a lock?','missing-determiner'),
+            error('how (?:do|can|should) i to lock (?:it|one|(?:this|the) locker)','to lock','После вспомогательного глагола в таком вопросе нужно lock без to.','How do I lock it?')]}),
+      turn('You’ll need a lock. Did you bring one?', 'Нужен замок. У вас есть свой?',
+        'Нет. Можно одолжить у вас?', 'No. Can I borrow one?',
+        ['Could I borrow one?', 'I didn’t. Could I borrow a lock?', 'Can I borrow one from you?', 'No, could you lend me one?', 'Is there one I can borrow?', 'I don’t have one. Can I borrow yours?', 'Can I use one of yours?', 'Can you lend me a lock?', 'Any chance I could borrow a lock?', 'Would it be okay if I borrowed one?'],
+        ['(?:no |(?:i )?did not(?: bring one)? |(?:i )?do not have one )?'+ask+' borrow (?:one|'+lock+'|yours|one of yours)(?: from you)?',
+          '(?:no |(?:i )?did not(?: bring one)? |(?:i )?do not have one )?'+request+' lend me (?:one|'+lock+')(?: (?:i )?did not bring one)?',
+          '(?:no |(?:i )?did not bring one )?(?:is there|do you have) (?:one|'+lock+') i (?:can|could) borrow',
+          '(?:no )?'+ask+' use (?:one of yours|yours)',
+          '(?:no )?would it be (?:okay|all right) if i borrowed (?:one|'+lock+')',
+          '(?:no )?(?:is there )?any chance i (?:could|can) borrow (?:one|'+lock+')'],
+        {correct:['Could you lend me a padlock?', 'No. Is there a lock I can borrow?', 'May I borrow a lock from you?'],acceptable:['May I borrow one from your facility?'],
+          error:['Can I lend one from you?', 'Can you borrow me one?', 'Can I borrow lock?'],unknown:['No.', 'Can I buy one?', 'I did bring one.', 'Yes. Can I borrow one?']},
+        {intent:'Попросить замок во временное пользование, потому что своего нет.',required:'Получить замок на время. Отказ от своего замка считывается из просьбы.',ellipsis:'One относится к lock в вопросе сотрудника.',rejectAffirmed:true,
+          styleAlternatives:[style('from your facility','from you','From your facility звучит как письменное обращение. В разговоре на стойке естественнее from you.')],
+          errors:[error('(?:no )?'+ask+' lend one from you','lend','Когда замок нужен вам, вы просите borrow. Lend означает дать на время.','Can I borrow one from you?'),
+            error('(?:no )?'+request+' borrow me (?:one|'+lock+')','borrow','Тот, кто даёт вещь на время, lends it. Здесь нужно Could you lend me one?','Could you lend me one?'),
+            error('(?:no )?'+ask+' borrow lock','lock','Перед единственным lock здесь нужен артикль a.','Can I borrow a lock?','missing-determiner')]}),
+      turn('Sure. Here’s one with a key.', 'Конечно. Вот замок с ключом.',
+        'Покажете, как его закрыть?', 'Can you show me how to close it?',
+        ['Could you show me how it works?', 'Can you show me how to lock it?', 'Show me how to close it?', 'Could you show me how to use it?', 'How do I close it?', 'Can you show me how to put it on?', 'Could you show me how this lock works?', 'Can you show me what to do?', 'Would you mind showing me how to lock it?', 'How does this work?', 'Can you show me how to shut it?'],
+        ['(?:'+request+' )?show me (?:how to (?:lock|close|use|shut) (?:it|this|the (?:pad)?lock)|how to put it on|how (?:it|this|this (?:pad)?lock) (?:works|closes|locks)|what to do)',
+          'how (?:do|can|should) i (?:lock|close|use|shut) (?:it|this|the (?:pad)?lock)',
+          'how does (?:it|this|this (?:pad)?lock) work',
+          'would you mind showing me how to (?:lock|close|use|shut) (?:it|this|the (?:pad)?lock)',
+          request+' (?:show|explain to) me how (?:i (?:can|should) (?:lock|close) it|the (?:pad)?lock works)'],
+        {correct:['Could you show me how to shut the padlock?', 'Could you show me how this works?', 'How can I close this?'],acceptable:['Could you demonstrate how to close it?'],
+          error:['Can you show me how close it?', 'Could you shows me how to close it?', 'Can you show me how to open it?'],unknown:['Can you close it for me?', 'How do I get another key?', 'Can I take it home?']},
+        {intent:'Попросить показать работу выданного замка, чтобы закрыть шкафчик самостоятельно.',required:'Объяснение или показ закрытия замка.',stage:'Сотрудник достаёт из ящика открытый замок. Ты раньше такими не пользовался.',ellipsis:'It относится к замку, который сотрудник только что передал.',
+          styleAlternatives:[style('demonstrate','show me','Demonstrate звучит немного официальнее. В короткой просьбе show me естественнее.')],
+          errors:[error(request+' show me how (?:close|lock) it','how','В этом вопросе после how нужна конструкция to close или to lock.','Can you show me how to close it?'),
+            error(request+' shows me how to (?:close|lock) it','shows','После can, could или would нужна простая форма show.','Could you show me how to close it?'),
+            error(request+' show me how to open it','open','Open значит открыть. В задании нужно узнать, как закрыть замок.','Can you show me how to close it?','wrong-action')]}),
+      turn('Just push here until it clicks. Keep the key with you.', 'Просто нажмите сюда до щелчка. Ключ держите при себе.',
+        'Вернуть замок после занятия?', 'Should I bring it back after class?',
+        ['Do I give it back after class?', 'Should I return it after the class?', 'Do I need to bring it back after class?', 'Back here after class?', 'Do you want the lock back after class?', 'Can I bring it back when class is over?', 'Do I return the lock after my class?', 'I bring it back after class, right?', 'Can I return it when I’m done?', 'Bring the lock back after class?'],
+        ['(?:(?:should|do|can|could) i(?: need to)? |i )?(?:'+back+') (?:here )?(?:after (?:the |my )?class|when (?:the )?class (?:is over|ends)|when i am done)(?: right)?',
+          'do you want (?:it|the (?:pad)?lock) back after (?:the |my )?class',
+          'do you want me to (?:'+back+') (?:after (?:the |my )?class|when (?:the )?class (?:ends|is over))',
+          'would you like (?:it|the (?:pad)?lock) back after (?:the |my )?(?:class|lesson)',
+          'back here after (?:the |my )?class(?: right)?',
+          'when (?:the )?class (?:ends|is over) (?:do|should) i (?:'+back+')'],
+        {correct:['Do I hand the padlock back after the class?', 'Should I return it when class ends?', 'Back here after the class?'],acceptable:['Do I need to return it upon completion of the class?'],
+          error:['Do I returns it after class?', 'Should I bring back after class?', 'Should I return it before class?'],unknown:['After class?', 'Can I keep the lock?', 'Where do I leave the lock?', 'Do I bring my bag back?']},
+        {intent:'Уточнить, когда сдавать выданный замок.',required:'Вернуть замок после занятия.',ellipsis:'Back here after class? уточняет возврат только что выданного замка. Вопрос After class? сам по себе может относиться к тому, сколько держать ключ при себе.',
+          styleAlternatives:[style('upon completion of the class','after class','Upon completion of the class звучит как формулировка правила. В разговоре проще after class.')],
+          errors:[error('do i returns (?:it|the (?:pad)?lock) after (?:the )?class','returns','После do нужна простая форма return.','Do I return it after class?'),
+            error('should i bring back after (?:the )?class','bring back','У bring back нужен объект. Здесь можно сказать bring it back.','Should I bring it back after class?'),
+            error('(?:should|do|can) i (?:'+back+') before (?:the )?class','before','Вернуть замок нужно после занятия. Before означает до.','Should I return it after class?','wrong-time')]}),
+      turn('Yes, just leave it with me. Have you put your bag away?', 'Да, просто оставьте его у меня. Вы уже убрали сумку?',
+        'Да. Занятие уже началось?', 'Yes. Has class started?',
+        ['Yep. Did class start already?', 'Has the class started yet?', 'Is class already going?', 'Yes. Are they in class already?', 'Did I miss the start?', 'Yeah. Has my class started already?', 'Is the class going on now?', 'Has it started?', 'Did they start without me?', 'Yes. Is it already underway?', 'Did it start yet?'],
+        ['(?:all set |done )?has (?:(?:the |my )?(?:trial )?class|it) (?:already )?started(?: (?:yet|already))?',
+          '(?:all set |done |i did )?did (?:(?:the |my )?(?:trial )?class|it|they) (?:already )?start(?: (?:yet|already|without me))?',
+          '(?:it is in (?:a|the|my) locker )?is (?:(?:the |my )?(?:trial )?class|it) (?:already )?(?:going(?: on)?|underway|in progress)(?: (?:now|already))?',
+          'are they (?:already )?(?:in class|doing the class)(?: already)?',
+          'did i miss the start(?: of (?:the |my )?class)?'],
+        {correct:['Did the trial class already start?', 'Yes. Has it already started?', 'Yeah. Is the trial class going on now?'],acceptable:['Yes. Has the class commenced?'],
+          error:['Has the class start yet?', 'Did it started?', 'Yes. Has class ended?'],unknown:['Yes.', 'What time is it?', 'No. Has the class started?']},
+        {stage:'Ты убираешь сумку в шкафчик, закрываешь его и возвращаешься к стойке.',intent:'Подтвердить, что сумка убрана, и проверить, идёт ли занятие.',required:'Спросить, началось ли занятие. Вопрос без отдельного yes возможен после возвращения от шкафчиков.',ellipsis:'It и they понятны после регистрации на занятие.',
+          styleAlternatives:[style('commenced','started','Commenced звучит как объявление. У стойки естественнее started.')],
+          errors:[error('has (?:(?:the |my )?class|it) (?:already )?start(?: yet)?','start','После has в этой конструкции нужна форма started.','Has the class started yet?'),
+            error('(?:all set |done |i did )?did (?:(?:the |my )?class|it) started(?: (?:yet|already))?','started','После did нужна простая форма start.','Did it start?'),
+            error('has (?:(?:the |my )?class|it) ended(?: yet)?','ended','Здесь спрашивают о начале занятия. Ended означает закончилось.','Has class started?','wrong-action')]}),
+      turn('A few minutes ago. Emma’s teaching today.', 'Несколько минут назад. Сегодня занятие ведёт Эмма.',
+        'Можно ещё зайти?', 'Can I still go in?',
+        ['Can I still join the class?', 'Is it too late to go in?', 'Is it okay if I go in now?', 'Could I still join?', 'Can I go in now?', 'Is it too late to join?', 'Can I go in even though I’m late?', 'Do you think I can still go in?', 'Can I still come in?', 'Would it be all right if I went in now?', 'Too late to join?'],
+        ['(?:(?:do you think )?'+ask+') (?:still )?(?:go in|come in|join(?: (?:it|the (?:trial )?class|them))?)(?: and join (?:the (?:trial )?class|them))?(?: (?:now|still|even though i am late))?',
+          '(?:is it )?too late to (?:go in|come in|join(?: (?:the class|them))?)',
+          '(?:is it|would it be) (?:ok|okay|all right|alright) if i (?:go in|went in|join(?: the class)?|joined(?: the class)?)(?: now)?',
+          '(?:is it|would it be) (?:ok|okay|all right|alright) to (?:go in|come in|join(?: the class)?)(?: now| still)?',
+          'can they still let me in|would you let me in(?: now)?',
+          'do you mind if i (?:go in|join(?: the class)?)(?: now)?'],
+        {correct:['May I still join them?', 'Would it be okay if I joined now?', 'Too late to go in?'],acceptable:['May I still enter?'],
+          error:['Can I still to go in?', 'Is it too late for join?', 'Can I still go out?'],unknown:['Can I join tomorrow?', 'I don’t want to go in.', 'Where’s the class?']},
+        {intent:'Узнать, разрешено ли присоединиться к начавшемуся уроку.',required:'Возможность войти сейчас, несмотря на опоздание.',ellipsis:'Go in или join в этом обмене относятся к занятию, которое уже началось.',
+          styleAlternatives:[style('enter','go in','Enter звучит формальнее, чем go in в разговоре о входе в зал.')],
+          errors:[error(ask+' still to (?:go in|join(?: the class)?)','to','После can, could или may нужен глагол без to.','Can I still go in?'),
+            error('is it too late for join','for join','У too late нужна конструкция to join.','Is it too late to join?'),
+            error(ask+' still go out','go out','Go out означает выйти. Здесь нужно спросить, можно ли войти.','Can I still go in?','wrong-direction')]}),
+      turn('Of course. Take the stairs to the second floor. I can text Emma.', 'Конечно. Поднимитесь по лестнице на второй этаж. Я могу написать Эмме.',
+        'Спасибо. Скажите ей, что я скоро подойду.', 'Thanks. Tell her I’ll be there in a minute.',
+        ['Thanks. Could you let her know I’m on my way?', 'Thank you. Can you tell her I’ll be there soon?', 'Please tell Emma I’m coming.', 'Thanks. Let her know I’ll be right there.', 'Could you text her that I’ll be right up?', 'Thanks. Tell her I’ll be up in a minute.', 'Can you let Emma know I’m heading up?', 'Thank you. Please tell her I’m on my way up.', 'Could you tell her I’ll be up there soon?', 'Thanks. Just let her know I’ll be there shortly.', 'Tell her I’m coming up, please.'],
+        ['(?:'+request+' )?(?:just )?(?:(?:tell|text) (?:her|emma)|let (?:her|emma) know)(?: that)? i (?:will be (?:right there|right up|(?:up(?: there)? |there )(?:soon|shortly|in a (?:minute|sec|second|moment)))|am (?:coming(?: up)?(?: soon)?|on my way(?: up)?|heading up))',
+          '(?:'+request+' )?(?:just )?give (?:her|emma) (?:a |the )?message(?: that)? i (?:will be there(?: in a minute| soon)|am on my way)',
+          '(?:please )?(?:'+request+' )?(?:tell|text) (?:her|emma)(?: that)? i am about to come up'],
+        {correct:['Can you let her know that I’ll be there in a second?', 'Thanks, could you text Emma I’m coming up?', 'Tell Emma I’ll be right up.'],acceptable:['Please notify Emma I’m on my way.'],
+          error:['Can you say her I’m on my way?', 'Tell her I will to be there soon.', 'Tell her I won’t be there.'],unknown:['Thanks.', 'Tell her I’m already there.', 'Tell her I’m on my way home.']},
+        {intent:'Согласиться на сообщение для Эммы и передать, что ученик скоро подойдёт.',required:'Попросить предупредить тренера о скором приходе.',ellipsis:'Her относится к Эмме, there и up — к залу на втором этаже. Просьба без отдельного спасибо сохраняет речевое действие.',
+          styleAlternatives:[style('notify emma','tell emma','Notify звучит как служебное уведомление. В устной просьбе естественнее tell Emma.','notify')],
+          errors:[error(request+' say (?:her|emma) i am on my way(?: up)?','say','Перед получателем сообщения употребляют tell her. С say нужен другой порядок: say … to her.','Can you tell her I’m on my way?'),
+            error('tell (?:her|emma) i will to be there(?: soon)?','to be','После will нужна форма be без to.','Tell her I’ll be there soon.'),
+            error('tell (?:her|emma) i will not be there','not','В задании нужно предупредить, что ученик скоро придёт. Отрицание меняет смысл.','Tell her I’ll be there soon.','opposite-intent')]})
+    ],
+    ending:{en:'Done. She knows you’re coming. Have fun!',ru:'Готово. Она знает, что вы идёте. Хорошего занятия!'}
+  });
+})(typeof window!=='undefined'?window:globalThis);
+
+</script>
+  <script>
 /* Unified completion rounds, independent of history and text visibility. */
 (function(root){
   const count=n=>Number.isSafeInteger(n)&&n>=0?n:0;
@@ -4005,7 +5361,7 @@ root.DIALOGUES.find(d=>d.id==='batch-bus').turns[8].assessment.cases.error.push(
   <script>
 (function(){
   'use strict';
-  window.APP_VERSION='0.15.2';
+  window.APP_VERSION='0.16';
   const $=id=>document.getElementById(id),app=$('app'),E=window.OfflineEngine,P=window.OfflineProgress,S=window.OfflineSpeech;
   const dialogues=window.DIALOGUES.filter(d=>d.checking==='construction'),KEY='everyday-offline-v1';
   const statusNames={correct:'Верно',acceptable:'Понятно, но обычно так не говорят или неуместно в этой ситуации',error:'Ошибка',unknown:'Не распознано',revealed:'Не определено'};

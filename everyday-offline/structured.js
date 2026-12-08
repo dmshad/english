@@ -6,6 +6,8 @@
   function normalize(text,frame){
     let normalized=String(text).normalize('NFKC').toLowerCase().replace(/[’‘]/g,"'");
     if(frame?.allowHasBeen)normalized=normalized.replace(/\b(it|that|he|she)'s(?=[ \t]+been\b)/g,'$1 has');
+    if(frame?.hasParticiples)normalized=normalized.replace(/\b([a-z]+)'s(?=[ \t]+([a-z]+)\b)/g,
+      (contraction,subject,next)=>frame.hasParticiples.includes(next)?subject+' has':contraction);
     return normalized
       .replace(/\b(it|that|he|she)'s(?=[ \t]+got\b)/g,'$1 has')
       .replace(/\b(i|we|you|he|she|they)'d better\b/g,'$1 had better')
@@ -403,7 +405,8 @@
       const text=token.text.normalize('NFKC');
       // Keep unsupported words in place so they cannot disappear from an alignment.
       const next=tokens[index+1];
-      const withParticiple=next&&(/^got$/i.test(next.text)||(frame.allowHasBeen&&/^been$/i.test(next.text)))
+      const withParticiple=next&&(/^got$/i.test(next.text)||(frame.allowHasBeen&&/^been$/i.test(next.text))
+        ||frame.hasParticiples?.includes(next.text.toLowerCase()))
         &&/^[ \t]+$/.test(answer.slice(token.end,next.start));
       const word=/^[a-z0-9'’‘]+$/i.test(text)
         ?(withParticiple?normalize(text+' '+next.text,frame).slice(0,-next.text.length-1):normalize(text,frame))

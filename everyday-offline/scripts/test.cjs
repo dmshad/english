@@ -7,14 +7,17 @@ const context = {globalThis: {}};
 for (const file of ['engine.js','content.js','content-stage1.js','content-ten.js','content-answers.js','structured.js','content-pilot.js','content-friend.js','content-library.js','content-intros.js','content-batch-a.js','content-batch-b.js','content-a1-batch.js','content-a1-block1-a.js','content-a1-block1-b.js','content-a1-block1-c.js', 'content-a1-block1-expansion.js']) vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'), context);
 const beforeRefinement = structuredClone(context.globalThis.DIALOGUES.filter(d => d.id.startsWith('a1-')));
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','content-a1-block1-refinement.js'),'utf8'), context);
+for (const file of ['content-a1-block2-a.js', 'content-a1-block2-b.js', 'content-a1-block2-c.js']) {
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'), context);
+}
 const all = context.globalThis.DIALOGUES;
 const E = context.globalThis.OfflineEngine;
 let checks = 0;
 const verify = (value, expected) => { assert.equal(value, expected); checks++; };
-verify(all.length, 34);
+verify(all.length, 40);
 const current = all.filter(dialogue => dialogue.checking === 'construction');
-verify(current.length, 14);
-verify(new Set(current.map(dialogue => dialogue.topic)).size, 14);
+verify(current.length, 20);
+verify(new Set(current.map(dialogue => dialogue.topic)).size, 20);
 verify(new Set(all.map(d => d.id)).size, all.length);
 for (const d of all) {
   verify(d.turns.length, 10);
@@ -32,11 +35,18 @@ for (const d of all) {
     for (const value of t.acceptable) { assert.ok(value.note); verify(E.check(value.text,t).status, 'acceptable'); }
   }
 }
-const newDialogues = current.filter(dialogue => dialogue.id.startsWith('a1-'));
+const newDialogues = current.filter(dialogue => beforeRefinement.some(prior => prior.id === dialogue.id));
 verify(newDialogues.length, 6);
-const crossCases = require('./a1-block1-cross-cases.cjs');
+const secondBatchCases = {
+  ...require('./a1-block2-cross-a.cjs'),
+  ...require('./a1-block2-cross-b.cjs'),
+  ...require('./a1-block2-cross-c.cjs')
+};
+const secondBatch = current.filter(dialogue => Object.hasOwn(secondBatchCases, dialogue.id));
+verify(secondBatch.length, 6);
+const crossCases = {...require('./a1-block1-cross-cases.cjs'), ...secondBatchCases};
 let crossChecks = 0;
-for (const d of newDialogues) {
+for (const d of [...newDialogues, ...secondBatch]) {
   assert.ok(d.context && d.authorSynopsis && d.tone);
   verify(d.reviewFunctions.length, 10);
   assert.equal(crossCases[d.id].length, d.turns.length);
@@ -56,6 +66,9 @@ for (const d of newDialogues) {
           assert.ok(result.note && result.correction && result.fragment, label);
           assert.ok(result.insertions.length || result.annotations.some(part => part.color === 'error'), label);
         }
+        if (status === 'acceptable') {
+          assert.ok(result.note && result.annotations.some(part => part.color === 'acceptable'), label);
+        }
       }
     }
     verify(E.check(turn.best + ' Blorven is glimming.', turn).status, 'unknown');
@@ -70,7 +83,7 @@ for (const d of newDialogues) {
     }
   }
 }
-console.log(`${crossChecks} A1 block 1 cross-review checks passed.`);
+console.log(`${crossChecks} A1 cross-review checks passed across the two batches.`);
 require('./a1-block1-expansion-test.cjs')(newDialogues,E);
 require('./a1-block1-refinement-test.cjs')(newDialogues,beforeRefinement,E);
 const coffee = all[0].turns[0];
@@ -159,5 +172,6 @@ require('./pilot-test.cjs');
 require('./batch-test.cjs');
 require('./batch-independent-test.cjs');
 require('./a1-block1-independent-test.cjs');
+require('./a1-block2-independent-test.cjs')(secondBatch, E);
 
 require('./update-test.cjs');
