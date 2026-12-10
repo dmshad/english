@@ -1,0 +1,30 @@
+module.exports = {
+  'a2-shift': [
+    [['I got put on the Saturday morning shift, but I can’t do it.', 'They’ve put me down to work Saturday morning, but I can’t come in.'],
+      ['They put me on the Sunday morning shift, but I can’t do it.', 'I got the Saturday morning shift, and I can cover it.']],
+    [['I’ve already told my sister I’ll help her move.', 'My sister’s moving this weekend, and I promised her I’d help.'],
+      ['I promised to help my sister with her homework.', 'My sister’s moving, but I haven’t agreed to help.']],
+    [['I’m down to start at eight. Would you mind filling in for me?', 'Could you fill in for me at eight?'],
+      ['I’m down to start at nine. Would you mind covering for me?', 'Could I fill in for you at eight?']],
+    [['You’re off at two, when Alex takes over.', 'You’ll be there until two. Then Alex is on.'],
+      ['You’re off at two, when Kim takes over.', 'You’ll be there until four. Then Alex is on.']],
+    [['Which shift can I take off your hands?', 'What do you need covered?'],
+      ['Which shift can you take off my hands?', 'When do you want to take your break?']],
+    [['When do you have to be at work on Tuesday?', 'What time are you on the schedule for?'],
+      ['When do you have to be at the concert on Tuesday?', 'What time are you scheduled to finish?']],
+    [['The earliest I can get there is after six.', 'I’m tied up until after six.'],
+      ['The earliest I can get there is after seven.', 'I’m free only until six.']],
+    [['I can take over from that point.', 'I can take over when you leave and stay until the end.'],
+      ['I can take over for an hour when you leave.', 'Can you take over the rest of my shift?']],
+    [['Is Kim still on the clock?', 'Is she still in the building?'],
+      ['Is Alex still on the clock?', 'Is she coming in tomorrow?']],
+    [['What if we message Kim in the team chat?', 'Let’s put a note for her in the group chat.'],
+      ['What if we email Kim?', 'Let’s put a note for Alex in the group chat.']],
+    [['I’ll make sure the message has both dates and the times.', 'I’ll put the dates and hours for each shift in there.'],
+      ['I’ll make sure the message has the dates, but I won’t put the times.', 'I’ll add the hours for only one shift.']],
+    [['Do we stay on the original schedule until Kim answers?', 'So the original shifts are still in place until she gets back to us?'],
+      ['Do we start the new schedule before Kim answers?', 'We ignore the original schedule until she gets back to us, right?']],
+    [['I’ll send it to you once the new schedule goes up.', 'When the updated schedule is posted, I’ll text you a copy.'],
+      ['When the updated schedule is posted, I’ll text Kim a copy.', 'I’ll send it to you before they post the new schedule.']]
+  ]
+};

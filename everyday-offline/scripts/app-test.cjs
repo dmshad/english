@@ -8,18 +8,18 @@ function setup(initial,blocked=false){
   const window={innerHeight:844,scrollTo(){},addEventListener(){},speechSynthesis:synth,SpeechSynthesisUtterance:class{constructor(text){this.text=text;}}};
   const document={getElementById:el,querySelector:()=>el('meta'),activeElement:null,documentElement:{dataset:{},style:{setProperty(k,v){vars[k]=v;}}},body:{classList:{toggle(){}}}};
   const context=vm.createContext({window,document,localStorage:{getItem(k){if(blocked)throw Error();return store.get(k)||null;},setItem(k,v){if(blocked)throw Error();store.set(k,v);}},navigator:{},console,setTimeout:()=>1,clearTimeout(){}});
-  for(const f of ['engine.js','content.js','content-stage1.js','content-ten.js','content-answers.js','structured.js','content-pilot.js','content-friend.js','content-library.js','content-intros.js','content-batch-a.js','content-batch-b.js','content-a1-batch.js','content-a1-block1-a.js','content-a1-block1-b.js','content-a1-block1-c.js', 'content-a1-block1-expansion.js', 'content-a1-block1-refinement.js','content-a1-block2-a.js','content-a1-block2-b.js','content-a1-block2-c.js','content-a1-block3-a.js','content-a1-block3-b.js','content-a1-block3-c.js','progress.js','speech.js','update.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',f),'utf8'),context);
+  for(const f of ['engine.js','content.js','content-stage1.js','content-ten.js','content-answers.js','structured.js','content-pilot.js','content-friend.js','content-library.js','content-intros.js','content-batch-a.js','content-batch-b.js','content-a1-batch.js','content-a1-block1-a.js','content-a1-block1-b.js','content-a1-block1-c.js', 'content-a1-block1-expansion.js', 'content-a1-block1-refinement.js','content-a1-block2-a.js','content-a1-block2-b.js','content-a1-block2-c.js','content-a1-block3-a.js','content-a1-block3-b.js','content-a1-block3-c.js','content-a2-block1-a.js','content-a2-block1-b.js','content-a2-block1-c.js','progress.js','speech.js','update.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',f),'utf8'),context);
   const click=data=>el('app').handlers.click({target:{closest:()=>({dataset:data,disabled:false})}});
   const change=(id,value)=>el('app').handlers.change({target:{id,value}});
   const type=text=>{el('answer').value=text;el('app').handlers.input({target:{id:'answer',value:text}});};
   const answer=text=>{type(text);el('app').handlers.submit({target:{id:'answer-form'},preventDefault(){}});};
   const all=window.DIALOGUES.filter(d=>d.checking==='construction');
-  const start=(d)=>{click({action:'home'});click({action:'catalog'});click({dialogue:d.id});click({action:'start-selected'});};
+  const start=(d)=>{click({action:'home'});click({action:'catalog'});click({level:d.level});click({dialogue:d.id});click({action:'start-selected'});};
   const finish=d=>{for(const t of d.turns){if(state().session.phase==='stage')click({action:'stage-next'});if(state().session.mode==='speech')click({action:'show-task'});answer(t.best);click({action:'next'});}click({action:'ending-next'});};
   const state=()=>JSON.parse(store.get(KEY));
   return {el,store,state,click,change,type,answer,all,start,finish,plays,window,document,html:()=>el('app').innerHTML};
 }
-const ui=setup();eq(ui.all.length,25);ok(!ui.html().includes('Больше уверенности'));ok(!ui.html().includes('Что распознано'));ok(ui.html().includes('data-level="B2" aria-pressed="false" disabled'));ui.click({level:'B2'});eq(ui.state().settings.level,'A1');
+const ui=setup();eq(ui.all.length,30);ok(!ui.html().includes('Больше уверенности'));ok(!ui.html().includes('Что распознано'));ok(ui.html().includes('data-level="B2" aria-pressed="false" disabled'));ui.click({level:'B2'});eq(ui.state().settings.level,'A1');
 ui.click({theme:'dark'});eq(ui.document.documentElement.dataset.theme,'dark');eq(setup(ui.store.get(KEY)).state().settings.theme,'dark');
 const d=ui.all.find(d=>d.id==='batch-shoes');ui.start(d);ok(ui.html().includes(d.context));ok(!ui.html().includes(d.turns[0].en));eq(ui.state().session.phase,'intro');eq(ui.state().completionCounts[d.id]||0,0);
 ui.click({action:'intro-next'});ok(ui.html().includes(d.turns[0].en));ok(ui.html().includes(d.turns[0].task));ok(!ui.html().includes(d.turns[0].ru));ui.click({action:'translation'});ok(ui.html().includes(d.turns[0].ru));
@@ -49,31 +49,46 @@ const P=audio.window.OfflineProgress,counts={a:2,b:1,c:1};
 eq(P.eligible([{id:'a'},{id:'b'},{id:'c'}],counts,'text').map(d=>d.id).join(','),'b,c');eq(P.eligible([{id:'a'},{id:'b'}],{}).length,2);
 const candidate=ui.all[2],seed={version:4,progressRevision:6,completionCounts:{text:Object.fromEntries(ui.all.map(x=>[x.id,x.id===candidate.id?1:2])),speech:{}},settings:{mode:'text'}};
 const round=setup(JSON.stringify(seed));round.click({action:'start'});eq(round.state().session.id,candidate.id);
-// Adding the third A1 batch keeps a v0.16 session and prioritizes new material.
+// Adding A2 keeps a v0.17 session and filters each level independently.
 const oldProgress=setup();
-const previousDialogue=oldProgress.all.find(item=>item.id==='a1-market');
+const previousDialogue=oldProgress.all.find(item=>item.id==='a1-garden');
 oldProgress.start(previousDialogue);
 oldProgress.click({action:'intro-next'});
 oldProgress.answer(previousDialogue.turns[0].best+' Blorven.');
 oldProgress.click({action:'next'});
-oldProgress.type('Saved before v0.17');
+if(oldProgress.state().session.phase==='stage')oldProgress.click({action:'stage-next'});
+oldProgress.type('Saved before v0.18');
 const oldState=oldProgress.state();
-const nextIds=new Set(['a1-haircut','a1-museum','a1-donation','a1-school-pickup','a1-garden']);
-for(const x of oldProgress.all.filter(item=>!nextIds.has(item.id)))oldState.completionCounts[x.id]=1;
+delete oldState.topicOrder.A2;
+const a2=oldProgress.all.filter(item=>item.level==='A2');
+for(const x of oldProgress.all.filter(item=>item.level==='A1'))oldState.completionCounts[x.id]=1;
 const afterBatch=setup(JSON.stringify(oldState));
 eq(afterBatch.state().session.runId,oldState.session.runId);
-eq(afterBatch.state().session.draft,'Saved before v0.17');
+eq(afterBatch.state().session.draft,'Saved before v0.18');
 eq(afterBatch.state().session.answers[0].status,'unknown');
 eq(afterBatch.state().completionCounts[previousDialogue.id],1);
 eq(afterBatch.state().history[0].runId,oldState.history[0].runId);
 eq(afterBatch.state().journal[0].answer,oldState.journal[0].answer);
+afterBatch.click({action:'catalog'});
+ok(afterBatch.html().includes('data-dialogue="a1-garden"'));
+ok(!afterBatch.html().includes('data-dialogue="a2-shift"'));
+afterBatch.click({level:'A2'});
+ok(afterBatch.html().includes('data-dialogue="a2-shift"'));
+ok(!afterBatch.html().includes('data-dialogue="a1-garden"'));
+eq(afterBatch.state().session.runId,oldState.session.runId);
+afterBatch.click({action:'home'});
+afterBatch.click({action:'resume'});
+eq(afterBatch.state().session.draft,'Saved before v0.18');
+afterBatch.click({action:'home'});
 afterBatch.click({action:'start'});
-ok(nextIds.has(afterBatch.state().session.id));
+ok(a2.some(dialogue=>dialogue.id===afterBatch.state().session.id));
+eq(afterBatch.state().topicOrder.A1.join(','),oldState.topicOrder.A1.join(','));
+eq(afterBatch.state().topicOrder.A2.length,1);
 // Migration preserves old snapshots and merges completion modes.
 const migrated=setup(JSON.stringify({progressRevision:6,completedIds:[d.id],history:audio.state().history,journal:[{answer:'old unknown',task:'old task'}]}));eq(migrated.state().completionCounts[d.id],1);eq(migrated.state().history.length,3);eq(migrated.state().journal.length,1);
 const reset=setup(JSON.stringify({progressRevision:5,completedIds:['pilot-library','pilot-friend-evening'],session:{id:'pilot-library',contentRevision:5,index:0,answers:[]},journal:[{answer:'keep',task:'keep'}]}));eq(reset.state().session,null);eq(reset.state().completionCounts['pilot-library']||0,0);eq(reset.state().completionCounts['pilot-friend-evening'],1);eq(reset.state().journal.length,1);
 // All active dialogues pass through intro/work/review/result, and history evicts only snapshots.
-const runs=setup();for(const x of runs.all){runs.start(x);runs.click({action:'intro-next'});runs.finish(x);eq(runs.state().completionCounts[x.id],1);eq(runs.state().session.phase,'done');}
+const runs=setup();for(const x of runs.all){runs.start(x);runs.click({action:'intro-next'});runs.finish(x);eq(runs.state().completionCounts[x.id],1);eq(runs.state().session.phase,'done');eq(runs.state().latestResults[x.id].counts.correct,x.turns.length);}
 eq(runs.state().history.length,6);eq(Object.keys(runs.state().completionCounts).length,runs.all.length);
 const reloadedStats=setup(runs.store.get(KEY));
 reloadedStats.click({action:'statistics'});
@@ -131,7 +146,7 @@ const mixed=setup();mixed.start(d);mixed.click({action:'intro-next'});mixed.type
 mixed.click({action:'toggle-text'});eq(mixed.state().session.runId,mixedId);ok(mixed.html().includes('My draft'));ok(mixed.html().includes(d.turns[0].task));mixed.answer(d.turns[0].best);eq(mixed.state().session.answers.length,1);
 mixed.click({action:'toggle-text'});eq(mixed.state().session.phase,'review');mixed.click({action:'next'});const mixedReload=setup(mixed.store.get(KEY));mixedReload.click({action:'resume'});eq(mixedReload.state().session.runId,mixedId);eq(mixedReload.state().session.answers.length,1);
 // Manual circles change progress only after confirmation, preserving statistics/history.
-const marks=setup(runs.store.get(KEY));marks.click({action:'catalog'});ok(marks.html().includes('data-mark="'+d.id+'"'));ok(!marks.html().includes('id="topic"'));marks.click({mark:d.id});eq(marks.state().completionCounts[d.id],1);ok(marks.el('mark-dialog').open);marks.el('cancel-mark').handlers.click();eq(marks.state().completionCounts[d.id],1);
+const marks=setup(runs.store.get(KEY));marks.click({action:'catalog'});marks.click({level:d.level});ok(marks.html().includes('data-mark="'+d.id+'"'));ok(!marks.html().includes('id="topic"'));marks.click({mark:d.id});eq(marks.state().completionCounts[d.id],1);ok(marks.el('mark-dialog').open);marks.el('cancel-mark').handlers.click();eq(marks.state().completionCounts[d.id],1);
 marks.click({mark:d.id});marks.el('mark-dialog').handlers.close();marks.el('confirm-mark').handlers.click();eq(marks.state().completionCounts[d.id],0);eq(marks.state().latestResults[d.id].counts.correct,10);eq(marks.state().history.length,6);
 marks.click({mark:d.id});marks.el('confirm-mark').handlers.click();eq(marks.state().completionCounts[d.id],1);marks.click({dialogue:d.id});ok(marks.html().includes('class="last-stats"'));ok(marks.html().includes('data-action="start-selected"'));
 eq(P.summarizeActivity(marks.state().activity).total,runs.all.length);

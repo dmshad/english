@@ -12,7 +12,11 @@
       .replace(/\b(it|that|he|she)'s(?=[ \t]+got\b)/g,'$1 has')
       .replace(/\b(i|we|you|he|she|they)'d better\b/g,'$1 had better')
       .replace(/\b(you|he|she|it|they|that)'ll\b/g,'$1 will')
-      .replace(/\b[a-z]+'[a-z]+\b/g,w=>w==="there're"&&frame?.allowThereAre?'there are':contractions[w]||w)
+      .replace(/\b[a-z]+'[a-z]+\b/g,w=>{
+        if(frame?.preserveContractions?.includes(w))return w;
+        if(w==="there're"&&frame?.allowThereAre)return 'there are';
+        return contractions[w]||w;
+      })
       .replace(/\b([a-z]+)'s\b/g,(w,stem)=>frame?.beContractions?.includes(stem)?stem+' is':w)
       .replace(/[^a-z0-9'\s]/g,' ').replace(/\s+/g,' ').trim();
   }

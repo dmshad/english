@@ -1,13 +1,13 @@
 (function(root){
-  // Shared forms for the new A1 turns. The object and intent stay in each scene.
-  root.A1BatchForms={
+  // Shared conversation forms. The object and intent stay in each scene.
+  root.A1BatchForms=root.ConversationForms={
     ask: '(?:can|could|may) i',
     request: '(?:can|could|would) you',
     have: '(?:have|have got)',
     enough: '(?:is enough|will do|will work|is fine)'
   };
 
-  root.A1BatchTurn=function(en,ru,task,best,examples,patterns,cases,options={}){
+  root.A1BatchTurn=root.ConversationTurn=function(en,ru,task,best,examples,patterns,cases,options={}){
     const {stage='',...assessment}=options;
     const natural=[best,...examples];
     return {

@@ -13,7 +13,13 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const click=sel=>run(`document.querySelector(${JSON.stringify(sel)}).click()`);
 const state=()=>run('JSON.parse(localStorage.getItem("everyday-offline-v1"))');
 const fits=async name=>{assert.equal(await run('document.documentElement.scrollWidth<=innerWidth'),true,name+' horizontal overflow');assert.equal(await run('document.documentElement.scrollHeight<=innerHeight+1'),true,name+' page needs vertical scrolling');};
-const choose=async d=>{await run('document.querySelector("[data-action=home]")?.click()');await click('[data-action=catalog]');await click('[data-dialogue="'+d.id+'"]');await click('[data-action=start-selected]');};
+const choose=async d=>{
+  await run('document.querySelector("[data-action=home]")?.click()');
+  await click('[data-action=catalog]');
+  await click('[data-level="'+d.level+'"]');
+  await click('[data-dialogue="'+d.id+'"]');
+  await click('[data-action=start-selected]');
+};
 const answer=async text=>run(`(()=>{const a=document.querySelector('#answer');a.value=${JSON.stringify(text)};a.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#answer-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));})()`);
 const shot=async name=>{if(process.env.ENGLISH_QA_SCREENSHOT){const s=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(process.env.ENGLISH_QA_SCREENSHOT+'-'+name+'.png',Buffer.from(s.data,'base64'));}};
 try{
@@ -23,8 +29,11 @@ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScal
 await send('Page.navigate',{url:'file://'+path.resolve(__dirname,'../../index.html')});
 for(let i=0;i<50;i++){if(await run('document.readyState==="complete"&&Boolean(document.querySelector("[data-action=start]"))'))break;await wait(100);}
 await run('localStorage.clear();location.reload()');await wait(300);
-assert.equal(await run('document.querySelector("[data-level=B2]").disabled'),true);await fits('home390');await shot('home-light');
-const all=await run('DIALOGUES.filter(d=>d.checking==="construction").map(d=>({id:d.id,topic:d.topic,title:d.title,context:d.context,turns:d.turns,ending:d.ending}))');assert.equal(all.length,25);
+assert.equal(await run('document.querySelector("[data-level=B2]").disabled'),true);
+assert.equal(await run('document.querySelector("[data-level=A2]").disabled'),false);await fits('home390');await shot('home-light');
+const all=await run('DIALOGUES.filter(d=>d.checking==="construction").map(d=>({id:d.id,level:d.level,topic:d.topic,title:d.title,context:d.context,turns:d.turns,ending:d.ending}))');assert.equal(all.length,30);
+const a1=all.filter(d=>d.level==='A1'), a2=all.filter(d=>d.level==='A2');
+assert.equal(a1.length,25);assert.equal(a2.length,5);
 const bus=all.find(d=>d.id==='batch-bus');
 await choose(bus);await click('[data-action=intro-next]');
 await answer(bus.turns[0].best);await click('[data-action=next]');
@@ -36,9 +45,46 @@ for(const d of all){
   await click('[data-action=intro-next]');assert.equal(await run('Boolean(document.querySelector(".translation"))'),false);
   const before=await run('[...document.querySelectorAll(".work-grid>.panel")].map(e=>e.getBoundingClientRect().height)');assert.equal(before.length,3);
   await click('[data-action=translation]');const after=await run('[...document.querySelectorAll(".work-grid>.panel")].map(e=>e.getBoundingClientRect().height)');assert.deepEqual(after,before,'Translation moved panels');await click('[data-action=translation]');
-  for(let i=0;i<10;i++){if((await state()).session.phase==='stage'){assert.equal(await run('Boolean(document.querySelector("#answer"))'),false);await fits(d.id+' stage');await shot('stage');await click('[data-action=stage-next]');}await fits(d.id+' work'+i);await answer(d.turns[i].best);assert.equal((await state()).session.answers[i].status,'correct',d.id+' '+i);await fits(d.id+' review'+i);if(i===0){await click('[data-action=variants]');assert.ok(await run('document.querySelectorAll(".variants li").length<=10'));await fits('variants');}await click('[data-action=next]');}
+  for(let i=0;i<d.turns.length;i++){
+    if((await state()).session.phase==='stage'){
+      assert.equal(await run('Boolean(document.querySelector("#answer"))'),false);
+      await fits(d.id+' stage');await shot('stage');await click('[data-action=stage-next]');
+    }
+    await fits(d.id+' work'+i);
+    const counter=`${i+1}/${d.turns.length}`;
+    assert.equal(await run('document.querySelector(".counter").textContent'),counter);
+    if(d===a2[0]&&i===10){
+      const runId=(await state()).session.runId;
+      await run(`(() => {
+        const input=document.querySelector('#answer');
+        input.value='Saved A2 draft';
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        location.reload();
+      })()`);
+      for(let attempt=0;attempt<50;attempt++){
+        if(await run('Boolean(document.querySelector("[data-action=resume]"))'))break;
+        await wait(100);
+      }
+      assert.equal(await run('document.querySelector("[data-level=A2]").getAttribute("aria-pressed")'),'true');
+      await click('[data-action=resume]');
+      assert.equal(await run('document.querySelector(".counter").textContent'),'11/13');
+      assert.equal(await run('document.querySelector("#answer").value'),'Saved A2 draft');
+      assert.equal((await state()).session.runId,runId);
+      assert.equal((await state()).session.answers.length,10);
+    }
+    await answer(d.turns[i].best);
+    assert.equal((await state()).session.answers[i].status,'correct',d.id+' '+i);
+    assert.equal(await run('document.querySelector(".counter").textContent'),counter);
+    await fits(d.id+' review'+i);
+    if(i===0){
+      await click('[data-action=variants]');
+      assert.ok(await run('document.querySelectorAll(".variants li").length<=10'));
+      await fits('variants');
+    }
+    await click('[data-action=next]');
+  }
   assert.equal((await state()).session.phase,'ending');assert.equal((await state()).session.completedRecorded,false);assert.equal(await run('Boolean(document.querySelector(".stats"))'),false);await fits(d.id+' ending');await shot('ending');await click('[data-action=ending-next]');
-  assert.equal((await state()).completionCounts[d.id],1);assert.equal(await run('document.querySelector(".stat.correct strong").textContent'),'10');await fits(d.id+' done');
+  assert.equal((await state()).completionCounts[d.id],1);assert.equal(await run('document.querySelector(".stat.correct strong").textContent'),String(d.turns.length));await fits(d.id+' done');
 }
 assert.equal((await state()).history.length,6);assert.equal(Object.keys((await state()).completionCounts).length,all.length);
 await click('[data-action=home]');await click('[data-action=statistics]');
@@ -47,19 +93,25 @@ assert.equal(await run('document.querySelector(".activity-days [aria-current=dat
 assert.equal(await run('document.querySelectorAll(".activity-days li").length'),7);
 await fits('statistics390');await shot('statistics-light');
 await click('[data-action=home]');await click('[data-action=catalog]');await fits('catalog');await shot('catalog');
-assert.equal(await run('document.querySelectorAll(".catalog-topic").length'),all.length);assert.equal(await run('document.querySelectorAll(".completion-dot").length'),all.length);
+assert.equal(await run('document.querySelectorAll(".catalog-topic").length'),a2.length);
+assert.equal(await run('document.querySelectorAll(".completion-dot").length'),a2.length);
+assert.equal(await run('Boolean(document.querySelector("[data-dialogue=a1-garden]"))'),false);
+await click('[data-level=A1]');
+assert.equal(await run('document.querySelectorAll(".catalog-topic").length'),a1.length);
+assert.equal(await run('document.querySelectorAll(".completion-dot").length'),a1.length);
+assert.equal(await run('Boolean(document.querySelector("[data-dialogue=a2-shift]"))'),false);
 await click('[data-mark="'+all[0].id+'"]');assert.equal(await run('document.querySelector("#mark-dialog").open'),true);assert.equal((await state()).completionCounts[all[0].id],1);await shot('mark-confirmation');await click('#cancel-mark');assert.equal((await state()).completionCounts[all[0].id],1);
 await click('[data-mark="'+all[0].id+'"]');await click('#confirm-mark');assert.equal((await state()).completionCounts[all[0].id],0);assert.equal((await state()).history.length,6);
 await click('[data-mark="'+all[0].id+'"]');await click('#confirm-mark');assert.equal((await state()).completionCounts[all[0].id],1);
 await click('[data-dialogue="'+all[0].id+'"]');assert.equal(await run('[...document.querySelectorAll(".last-stats span")].map(e=>e.textContent).join(",")'),'10,0,0,0');await fits('dialogue stats');await shot('last-stats');
 await click('[data-action=home]');await run('document.querySelector("#home-link").click()');
 // Restore completed result through persisted session for copy/replay checks.
-await run('document.querySelector("[data-action=catalog]").click()');await click('[data-dialogue="'+all.at(-1).id+'"]');
+await click('[data-action=catalog]');await click('[data-level=A2]');await click('[data-dialogue="'+all.at(-1).id+'"]');
 // Existing completed session remains untouched by catalogue browsing; resume is deliberately absent on home.
 await run('document.querySelector("#home-link").click()');
 // Copy the latest complete archive without starting another attempt.
 await click('[data-action=history]');await run('document.querySelector("[data-history-copy]").click()');
-await wait(50);assert.equal(await run('document.querySelector("#copy-dialog").open'),true);assert.ok((await run('document.querySelector("#copy-text").value')).includes(all.at(-1).ending.en));await click('#close-copy');
+await wait(50);assert.equal(await run('document.querySelector("#copy-dialog").open'),true);assert.ok((await run('document.querySelector("#copy-text").value')).includes(all.at(-1).ending.en));assert.ok((await run('document.querySelector("#copy-text").value')).includes(all.at(-1).turns[12].best));await click('#close-copy');
 await click('[data-action=home]');await click('[data-theme=dark]');assert.equal(await run('document.documentElement.dataset.theme'),'dark');await fits('dark home');await shot('home-dark');
 const d=all.find(d=>d.id==='batch-shoes');await choose(d);await click('[data-action=intro-next]');await click('[data-action=toggle-text]');
 assert.equal(await run('document.querySelector("#answer").disabled'),true);assert.equal(await run('Boolean(document.querySelector(".english"))'),false);assert.equal(await run('Boolean(document.querySelector(".task"))'),false);
@@ -67,7 +119,7 @@ const audioSize=await run('[...document.querySelectorAll(".work-grid>.panel")].m
 await click('[data-action=listen]');await click('[data-action=listen]');assert.equal(await run('window.__speechCalls.length'),2);assert.equal(await run('window.__speechCalls.at(-1).rate'),1);assert.equal(await run('window.__speechCalls[0].voice'),'com.apple.voice.premium.en-US.Ava');assert.equal(await run('document.querySelectorAll("[data-speed]").length'),0);
 await click('[data-action=toggle-text]');assert.equal(await run('Boolean(document.querySelector(".task"))'),true);await click('[data-action=translation]');assert.deepEqual(await run('[...document.querySelectorAll(".work-grid>.panel")].map(e=>e.getBoundingClientRect().height)'),audioSize);await click('[data-action=toggle-text]');assert.equal(await run('Boolean(document.querySelector(".translation"))'),false);
 await click('[data-action=show-task]');await fits('speech work dark');await shot('work-dark');
-for(let i=0;i<10;i++){if((await state()).session.phase==='stage')await click('[data-action=stage-next]');if(i>0)await click('[data-action=show-task]');await answer(d.turns[i].best);await click('[data-action=next]');}
+for(let i=0;i<d.turns.length;i++){if((await state()).session.phase==='stage')await click('[data-action=stage-next]');if(i>0)await click('[data-action=show-task]');await answer(d.turns[i].best);await click('[data-action=next]');}
 assert.equal((await state()).session.phase,'ending');assert.equal(await run('Boolean(document.querySelector(".english"))'),false);await click('[data-action=listen-ending]');assert.equal(await run('window.__speechCalls.at(-1).text'),d.ending.en);await click('[data-action=toggle-text]');assert.equal(await run('document.querySelector(".english").textContent'),d.ending.en);await click('[data-action=ending-next]');
 assert.equal((await state()).completionCounts[d.id],2);
 await click('[data-action=home]');await click('[data-action=history]');assert.equal(await run('document.querySelectorAll("[data-history-view]").length'),6);await fits('history');await click('[data-action=journal]');assert.equal(await run('document.querySelector("[data-action=copy-journal]").disabled'),true);await click('[data-action=home]');
@@ -182,6 +234,6 @@ assert.equal(await run('[...document.querySelectorAll(".activity-weeks strong")]
 await fits('statistics archive375');await shot('statistics-archive');
 await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});await wait(100);await fits('desktop');
 assert.deepEqual(errors,[],'JS exceptions');assert.deepEqual(requests,[],'Unexpected network requests');
-console.log('Chrome file:// OFFLINE passed: twenty-five full text runs, one speech run with stubbed audio, unified counters, completion statistics, catalogue and confirmation, intro/scenes/review/ending/result, mixed feedback, Ava Premium selection, fixed panels, 390×844/375×667/desktop, keyboard viewport, themes, history/copy/journal, no JS exceptions or network requests.');
+console.log('Chrome file:// OFFLINE passed: 30 full text runs across A1 and A2, A2 reload at 11/13, one speech run with stubbed audio, unified counters, completion statistics, catalogue and confirmation, intro/scenes/review/ending/result, mixed feedback, Ava Premium selection, fixed panels, 390×844/375×667/desktop, keyboard viewport, themes, history/copy/journal, no JS exceptions or network requests.');
 }finally{ws.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
