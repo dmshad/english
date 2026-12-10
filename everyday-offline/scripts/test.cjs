@@ -99,7 +99,7 @@ for (const d of [...newDialogues, ...secondBatch, ...thirdBatch, ...a2Batch]) {
     }
   }
 }
-console.log(`${crossChecks} A1 cross-review checks passed across the four batches.`);
+console.log(`${crossChecks} A1 and A2 cross-review checks passed across the four batches.`);
 require('./a1-block1-expansion-test.cjs')(newDialogues,E);
 require('./a1-block1-refinement-test.cjs')(newDialogues,beforeRefinement,E);
 const coffee = all[0].turns[0];
